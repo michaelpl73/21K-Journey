@@ -9,6 +9,7 @@ Läuft in Chrome auf Android und in Edge oder Chrome auf Windows. Trainingsdaten
 Alle Dateien in die oberste Ebene des Repositorys laden, dann Settings > Pages > Deploy from a branch > main, / (root).
 
 ## Versionen
+- **1.1.1** (26.12.2026): Neue Versionen kommen beim nächsten Öffnen sofort an
 - **1.1.0** (26.12.2026): Mehrere Verbindungsversuche, Hinweis bei Auswahl des Lautsprechers, Versionsnummer unter „Mehr“
 - **1.0.0** (26.12.2026): Erste Version mit den Wochen 1 bis 8
 

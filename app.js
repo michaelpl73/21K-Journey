@@ -3,7 +3,7 @@ import { Treadmill } from './treadmill.js';
 import { WEEKS, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, buildWalk, calendarWeek, daysBetween } from './plan.js';
 
 // Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -321,4 +321,4 @@ try {
   const l = JSON.parse(localStorage.getItem(LIVE));
   if (l && l.seconds >= 60) finish({ ...l, kind: 'belt', title: 'Unterbrochenes Training' }); else localStorage.removeItem(LIVE);
 } catch { localStorage.removeItem(LIVE); }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' }).catch(() => {});
