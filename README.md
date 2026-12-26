@@ -9,6 +9,7 @@ Läuft in Chrome auf Android und in Edge oder Chrome auf Windows. Trainingsdaten
 Alle Dateien in die oberste Ebene des Repositorys laden, dann Settings > Pages > Deploy from a branch > main, / (root).
 
 ## Versionen
+- **1.4.0** (26.12.2026): Kompletter Plan über 66 Wochen bis zum Halbmarathon, Pufferwochen, Lauftempo anpassbar
 - **1.3.1** (26.12.2026): Die letzten 10 Sekunden vor einem Tempowechsel zählen einzeln herunter
 - **1.3.0** (26.12.2026): Eigene Einheiten mit Intervallen, Wochensummen, Gewichtseintrag
 - **1.2.0** (26.12.2026): Vorwarnung 30, 20 und 10 Sekunden vor Tempowechseln, weniger und größere Tempostufen, Datum zu jeder Planwoche

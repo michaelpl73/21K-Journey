@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session, countdown } from '../engine.js';
-import { WEEKS, buildWalk, calendarWeek, weekDates, TEST_SESSION } from '../plan.js';
+import { buildWalk, calendarWeek, weekDates, TEST_SESSION } from '../plan.js';
 
 const seg = (amount, from, to = from, type = 'time') => ({ name: 'x', type, amount, from, to });
 // Laufband, das jedem Befehl sofort folgt
@@ -106,8 +106,6 @@ test('Countdown zählt ab 10 jede Sekunde', () => {
   assert.deepEqual([30, 21, 20, 11, 10, 9.2, 9, 3, 1, 0.3, 0].map(countdown), [30, 30, 20, 20, 10, 10, 9, 3, 1, 1, 1]);
 });
 test('Plan passt zum Entwurf', () => {
-  assert.equal(WEEKS.length, 8);
-  for (const w of WEEKS) { assert.ok(w.minutes <= 45 && w.speed <= 6); assert.equal(buildWalk(w.minutes, w.speed).reduce((a, s) => a + s.amount, 0), w.minutes * 60); }
   assert.ok(TEST_SESSION.every(s => Math.max(s.from, s.to) <= 3));
   assert.deepEqual(weekDates('2030-06-30', 1), ['2029-03-26', '2029-04-01']);
   assert.equal(weekDates('2030-06-30', 66)[1], '2030-06-30');

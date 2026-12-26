@@ -1,10 +1,10 @@
 import { Session, segSeconds, levels, countdown } from './engine.js';
 import { Treadmill } from './treadmill.js';
-import { WEEKS, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, buildWalk, calendarWeek, weekDates, daysBetween } from './plan.js';
+import { weekPlan, buffersFrom, PHASES, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, calendarWeek, weekDates, daysBetween } from './plan.js';
 import { newWorkout, newSegment, newInterval, expand, check, topSpeed, weekSums, addWeight, validWeight } from './workouts.js';
 
 // Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
-export const VERSION = '1.3.1';
+export const VERSION = '1.4.0';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -28,10 +28,10 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const deDate = iso => iso.split('-').reverse().join('.');
 
 // ---------- Speicher ----------
-const FRESH = { maxSpeed: 6, sound: true, race: '', week: 1, runs: 0, bikes: 0, log: [], workouts: [], weights: [], exported: '', firstUse: today() };
+const FRESH = { maxSpeed: 6, adjust: 0, sound: true, race: '', week: 1, runs: 0, bikes: 0, log: [], workouts: [], weights: [], exported: '', firstUse: today() };
 function valid(d) {
   const iso = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);
-  return d && Array.isArray(d.log) && d.maxSpeed >= 3 && d.maxSpeed <= 14 && Number.isInteger(d.week) && d.week >= 1 && d.week <= WEEKS.length
+  return d && Array.isArray(d.log) && d.maxSpeed >= 3 && d.maxSpeed <= 14 && Number.isInteger(d.week) && d.week >= 1 && d.week <= PLAN_WEEKS && d.adjust >= -1 && d.adjust <= 1.5
     && Number.isInteger(d.runs) && Number.isInteger(d.bikes) && (d.race === '' || iso(d.race)) && (d.exported === '' || iso(d.exported)) && iso(d.firstUse)
     && d.log.every(e => iso(e.date) && KIND[e.kind] && Number.isFinite(e.seconds) && Number.isFinite(e.meters))
     && Array.isArray(d.workouts) && d.workouts.every(w => !check(w)) && Array.isArray(d.weights) && d.weights.every(e => e && iso(e.date) && validWeight(e.kg));
@@ -79,7 +79,6 @@ function render() {
   document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('main').replaceChildren(...VIEWS[view]().filter(Boolean));
 }
-const capped = w => ({ ...w, speed: Math.min(w.speed, state.maxSpeed) });
 function setWeek(n) { state.week = n; state.runs = 0; state.bikes = 0; save(); render(); }
 
 // ---------- Editor ----------
@@ -130,44 +129,56 @@ function editor() {
 
 const VIEWS = {
   today() {
-    const w = capped(WEEKS[state.week - 1]), out = [], last = state.log.at(-1);
-    out.push(h('h1', {}, `Woche ${state.week}: Gehen`));
+    const w = weekPlan(state.week, state.adjust), out = [], last = state.log.at(-1), finished = state.runs >= SESSIONS_PER_WEEK;
+    out.push(h('h1', {}, `Woche ${state.week}: ${w.phase}`));
     if (state.race) {
-      const days = daysBetween(today(), state.race), cw = calendarWeek(state.race, today());
-      if (days >= 0) out.push(h('p', { className: 'soft' }, `Noch ${days} Tage bis zum Halbmarathon.` + (cw >= 1 && cw <= PLAN_WEEKS && cw !== state.week ? ` Laut Kalender wäre Woche ${cw} dran.` : '')));
+      const days = daysBetween(today(), state.race), cw = calendarWeek(state.race, today()), behind = Math.min(cw, PLAN_WEEKS) - state.week, left = buffersFrom(state.week);
+      if (days >= 0) out.push(h('p', { className: 'soft' }, days ? `Noch ${days} ${days === 1 ? 'Tag' : 'Tage'} bis zum Halbmarathon.` : 'Heute ist dein Halbmarathon. Viel Erfolg!', cw >= 1 && behind !== 0 ? ` Laut Kalender ist Woche ${Math.min(cw, PLAN_WEEKS)} dran.` : ''));
+      if (days >= 0 && behind > left) out.push(h('p', { className: 'warn' }, `Du liegst ${behind} ${behind === 1 ? 'Woche' : 'Wochen'} zurück, übrig ${left === 1 ? 'ist eine Pufferwoche' : `sind ${left} Pufferwochen`}. Hol das nicht durch Auslassen auf, sondern plane lieber einen späteren Halbmarathon.`));
+      else if (w.buffer && behind > 0 && !finished) out.push(h('div', { className: 'card' }, h('p', {}, 'Das ist eine Pufferwoche. Weil du zurückliegst, kannst du sie auslassen, wenn du dich gut fühlst.'), h('button', { onclick: () => setWeek(state.week + 1) }, 'Pufferwoche auslassen')));
     }
     if (storageBroken) out.push(h('p', { className: 'warn' }, 'Gespeicherte Daten waren nicht lesbar. Unter „Mehr“ kannst du eine Sicherung laden.'));
+    if (state.week === 9 && !state.runs) out.push(h('p', { className: 'card' }, 'Ab dieser Woche wird gelaufen. Lass dich vorher ärztlich durchchecken, falls das noch nicht passiert ist.'));
     const two = state.log.slice(-2);
     if (two.length === 2 && two.every(e => e.feel === 'hard' && e.week === state.week))
       out.push(h('div', { className: 'card' }, h('p', {}, 'Zweimal hintereinander zu schwer. Wiederhole die Woche, bevor du steigerst.'), h('button', { onclick: () => setWeek(state.week) }, 'Woche wiederholen')));
 
-    if (state.runs >= SESSIONS_PER_WEEK) {
-      const lastWeek = state.week === WEEKS.length;
-      out.push(h('div', { className: 'card' }, h('h2', { style: 'margin-top:0' }, 'Alle drei Einheiten geschafft'),
-        h('p', {}, lastWeek ? 'Die Wochen ab 9 mit den ersten Laufabschnitten kommen mit der nächsten Version.' : 'Beginne die nächste Woche am besten erst am Montag.'),
-        h('div', { className: 'stack' }, !lastWeek && h('button', { className: 'main', onclick: () => setWeek(state.week + 1) }, `Weiter mit Woche ${state.week + 1}`),
+    if (finished) {
+      const end = state.week === PLAN_WEEKS;
+      out.push(h('div', { className: 'card' }, h('h2', { style: 'margin-top:0' }, end ? 'Plan geschafft. Glückwunsch!' : 'Alle drei Einheiten geschafft'),
+        h('p', {}, end ? 'Erhol dich jetzt ein bis zwei Wochen mit Gehen und Radfahren.' : 'Beginne die nächste Woche am besten erst am Montag.'),
+        !end && h('div', { className: 'stack' }, h('button', { className: 'main', onclick: () => setWeek(state.week + 1) }, `Weiter mit Woche ${state.week + 1}`),
           h('button', { onclick: () => setWeek(state.week) }, 'Woche wiederholen'))));
     } else {
-      const segs = buildWalk(w.minutes, w.speed);
+      const x = w.sessions[state.runs], secs = sum(x.segments), need = Math.max(...x.segments.flatMap(s => [s.from, s.to]));
       out.push(h('div', { className: 'card' },
-        h('strong', {}, `Einheit ${state.runs + 1} von ${SESSIONS_PER_WEEK}`), h('p', {}, `${w.minutes} Minuten, Hauptteil ${num(w.speed)} km/h`), curveBox(segs),
+        h('strong', {}, `Einheit ${state.runs + 1} von ${SESSIONS_PER_WEEK}: ${x.title}`), h('p', {}, x.info), curveBox(x.segments),
+        need > state.maxSpeed && h('div', { className: 'notice' }, h('p', {}, `Diese Einheit braucht ${num(need)} km/h. Dein Höchsttempo steht auf ${num(state.maxSpeed)} km/h, schneller läuft das Band nicht.`),
+          h('button', { onclick: () => { if (confirm(`Höchsttempo auf ${num(need)} km/h erhöhen?`)) { state.maxSpeed = need; save(); render(); } } }, `Auf ${num(need)} km/h erhöhen`)),
         last && last.kind !== 'bike' && daysBetween(last.date, today()) <= 1 && h('p', { className: 'soft' }, 'Deine letzte Einheit ist höchstens einen Tag her. Ein Tag Pause oder Rad tut den Gelenken gut.'),
+        !x.race && secs > 5400 && h('p', { className: 'soft' }, 'Am besten draußen. Manche Laufbänder halten nach 99 Minuten an, dann geht es mit „Weiter“ weiter.'),
         h('div', { className: 'stack' },
-          h('button', { className: 'main', onclick: () => openTraining(`Woche ${state.week}, ${w.minutes} min`, segs, true) }, 'Auf dem Laufband'),
-          h('button', { onclick: () => finish({ kind: 'out', title: 'Gehen draußen', seconds: w.minutes * 60, meters: 0, counts: true }) }, 'Draußen erledigt'))));
+          !x.race && h('button', { className: 'main', onclick: () => openTraining(`Woche ${state.week}, ${x.short}`, x.segments, true) }, 'Auf dem Laufband'),
+          h('button', { className: x.race ? 'main' : '', onclick: () => finish({ kind: 'out', title: x.race ? 'Halbmarathon' : `${x.title} draußen`, seconds: secs, meters: x.meters ?? 0, counts: true }) }, x.race ? 'Halbmarathon eintragen' : 'Draußen erledigt'))));
     }
     out.push(h('div', { className: 'card' }, h('strong', {}, 'Rad, freiwillig'), h('p', {}, state.bikes ? 'Diese Woche schon erledigt.' : `${w.bike} Minuten locker`),
       h('button', { onclick: () => finish({ kind: 'bike', title: 'Radfahren', seconds: w.bike * 60, meters: 0, counts: true }) }, 'Radfahrt eintragen')));
     return out;
   },
   plan() {
-    return [h('h1', {}, 'Plan'), h('p', { className: 'soft' }, 'Drei Einheiten pro Woche, dazu freiwillig Rad.'),
+    const row = n => {
+      const w = weekPlan(n, state.adjust), names = [...new Set(w.sessions.map(s => s.short))], mark = w.buffer ? ' (Puffer)' : w.easy ? ' (leichter)' : '';
+      return h('li', { className: n === state.week ? 'now' : '' }, h('span', {}, `Woche ${n}${mark}`, h('br'),
+        state.race && h('span', {}, weekDates(state.race, n).map(deDate).join(' bis ')), state.race && h('br'),
+        h('span', { className: 'soft' }, names.length === 1 ? `3 Einheiten: ${names[0]}` : w.sessions.map(s => s.short).join(', '))),
+        n === state.week ? h('span', {}, `${state.runs} von 3`) : h('button', { onclick: () => {
+          if (confirm(`Zu Woche ${n} wechseln? Sie beginnt dann von vorn.${n > state.week + 1 ? ' Wochen auszulassen erhöht das Verletzungsrisiko.' : ''}`)) { view = 'today'; setWeek(n); } } }, 'Wählen'));
+    };
+    return [h('h1', {}, 'Plan'), h('p', { className: 'soft' }, 'Drei Einheiten pro Woche, dazu freiwillig Rad. Pufferwochen wiederholen die Vorwoche. Liegst du zurück, darfst du sie auslassen.'),
       !state.race && h('p', { className: 'card' }, 'Trage unter „Mehr“ das Datum des Halbmarathons ein. Dann steht hier zu jeder Woche das Datum.'),
-      h('div', { className: 'card' }, h('ul', { className: 'rows' }, ...WEEKS.map((w, i) => h('li', { className: i + 1 === state.week ? 'now' : '' },
-        h('span', {}, `Woche ${i + 1}${w.easy ? ' (leichter)' : ''}`, h('br'),
-          state.race && h('span', {}, weekDates(state.race, i + 1).map(deDate).join(' bis ')), state.race && h('br'), h('span', { className: 'soft' }, `3 × ${w.minutes} min, ${num(w.speed)} km/h`)),
-        i + 1 === state.week ? h('span', {}, `${state.runs} von 3`) : h('button', { onclick: () => { if (confirm(`Zu Woche ${i + 1} wechseln? Sie beginnt dann von vorn.`)) { view = 'today'; setWeek(i + 1); } } }, 'Wählen'))))),
-      h('p', { className: 'soft' }, 'Ab Woche 9 folgen Gehen und Joggen im Wechsel. Diese Wochen kommen mit der nächsten Version.')];
+      ...PHASES.map(p => h('details', { className: 'card', open: state.week >= p.from && state.week <= p.to },
+        h('summary', {}, h('strong', {}, p.name), h('br'), h('span', { className: 'soft' }, `Woche ${p.from} bis ${p.to}`)),
+        h('ul', { className: 'rows' }, ...Array.from({ length: p.to - p.from + 1 }, (_, i) => row(p.from + i)))))];
   },
   own() {
     if (draft) return editor();
@@ -209,6 +220,9 @@ const VIEWS = {
           const v = Number(e.target.value); if (v >= 3 && v <= 14) { state.maxSpeed = Math.round(v * 10) / 10; save(); } e.target.value = state.maxSpeed; } })),
         h('p', { className: 'soft' }, 'Schneller stellt die App das Laufband nie.'),
         h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: state.sound, onchange: e => { state.sound = e.target.checked; save(); if (state.sound) beep(); } }), 'Ton 30, 20 und 10 Sekunden vor Tempowechseln'),
+        h('label', {}, 'Laufabschnitte im Plan anpassen', h('select', { onchange: e => { state.adjust = Number(e.target.value); save(); } },
+          ...[-1, -.5, 0, .5, 1, 1.5].map(v => h('option', { value: v, selected: v === state.adjust }, v ? `${num(Math.abs(v))} km/h ${v < 0 ? 'langsamer' : 'schneller'}` : 'wie im Plan')))),
+        h('p', { className: 'soft' }, 'Beim Laufen solltest du noch in ganzen Sätzen sprechen können.'),
         h('label', {}, 'Datum des Halbmarathons', h('input', { type: 'date', value: state.race, onchange: e => { state.race = e.target.value; save(); } }))),
       h('div', { className: 'card' }, h('strong', {}, 'Kurztest am Laufband'), h('p', {}, 'Drei Minuten mit 2 bis 3 km/h. Prüft Verbindung, sanfte Tempowechsel und Stopp.'),
         h('button', { onclick: () => openTraining('Kurztest, 3 min', TEST_SESSION, false) }, 'Kurztest öffnen')),
@@ -238,8 +252,8 @@ async function restore(e) {
 // ---------- Einheit speichern ----------
 function finish({ kind, title, seconds, meters, counts, resume }) {
   const isBelt = kind === 'belt', form = $('f-form');
-  const mins = h('input', { type: 'number', min: 1, max: 600, value: Math.round(seconds / 60), required: true });
-  const dist = h('input', { type: 'number', min: 0, max: 300, step: .01, inputMode: 'decimal' });
+  const mins = h('input', { type: 'number', min: 1, max: 600, value: Math.max(1, Math.round(seconds / 60)), required: true });
+  const dist = h('input', { type: 'number', min: 0, max: 300, step: .01, inputMode: 'decimal', value: meters ? Math.round(meters / 10) / 100 : '' });
   const count = h('input', { type: 'checkbox', checked: counts });
   form.replaceChildren(...[h('h1', {}, title),
     isBelt ? h('p', {}, `${clock(seconds)} min, ${km(meters)}`) : h('label', {}, 'Dauer in Minuten', mins),

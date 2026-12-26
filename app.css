@@ -36,6 +36,8 @@ label.check input { width: 24px; height: 24px; flex: none; }
 .rows button { min-height: 44px; padding: 4px 14px; }
 
 select { appearance: auto; }
+details.card > summary { list-style-position: outside; margin-left: 18px; }
+.notice { border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px 14px; margin-top: 14px; }
 summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
 .pair label { min-width: 0; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
