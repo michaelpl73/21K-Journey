@@ -1,0 +1,316 @@
+import { Session, segSeconds } from './engine.js';
+import { Treadmill } from './treadmill.js';
+import { WEEKS, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, buildWalk, calendarWeek, daysBetween } from './plan.js';
+
+const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
+const $ = id => document.getElementById(id);
+const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
+const KIND = { belt: 'Laufband', out: 'Draußen', bike: 'Rad' };
+
+// ---------- Hilfen ----------
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kids.filter(k => k !== null && k !== undefined && k !== false));
+  return e;
+}
+const num = (v, d = 1) => v.toFixed(d).replace('.', ',');
+const clock = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const km = m => num(m / 1000, 2) + ' km';
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const deDate = iso => iso.split('-').reverse().join('.');
+
+// ---------- Speicher ----------
+const FRESH = { maxSpeed: 6, race: '', week: 1, runs: 0, bikes: 0, log: [], exported: '', firstUse: today() };
+function valid(d) {
+  const iso = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);
+  return d && Array.isArray(d.log) && d.maxSpeed >= 3 && d.maxSpeed <= 14 && Number.isInteger(d.week) && d.week >= 1 && d.week <= WEEKS.length
+    && Number.isInteger(d.runs) && Number.isInteger(d.bikes) && (d.race === '' || iso(d.race)) && (d.exported === '' || iso(d.exported)) && iso(d.firstUse)
+    && d.log.every(e => iso(e.date) && KIND[e.kind] && Number.isFinite(e.seconds) && Number.isFinite(e.meters));
+}
+let state = { ...FRESH }, storageBroken = false;
+try {
+  const raw = localStorage.getItem(KEY);
+  if (raw) { const d = { ...FRESH, ...JSON.parse(raw) }; if (valid(d)) state = d; else storageBroken = true; }
+} catch { storageBroken = true; }
+if (storageBroken) try { localStorage.setItem(KEY + '.defekt', localStorage.getItem(KEY)); } catch { /* nichts zu retten */ }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch { alert('Speichern fehlgeschlagen. Bitte unter „Mehr“ eine Sicherung erstellen.'); }
+}
+
+// ---------- Tempokurve ----------
+function curve(segments, doneSeconds = null) {
+  const W = 360, H = 120, B = 22, total = segments.reduce((a, s) => a + segSeconds(s), 0);
+  const top = Math.max(...segments.flatMap(s => [s.from, s.to])) * 1.2;
+  const y = v => H - B - v / top * (H - B - 8), x = t => t / total * W;
+  const pts = []; let t = 0;
+  for (const s of segments) { pts.push([x(t), y(s.from)]); t += segSeconds(s); pts.push([x(t), y(s.to)]); }
+  const line = pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
+  const area = `0,${H - B} ${line} ${W},${H - B}`;
+  let now = '';
+  if (doneSeconds !== null) {
+    const px = x(Math.min(total, doneSeconds)); let i = 1;
+    while (i < pts.length - 1 && pts[i][0] < px) i++;
+    const [a, b] = [pts[i - 1], pts[i]], py = b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (px - a[0]) / (b[0] - a[0]);
+    now = `<clipPath id="past"><rect width="${px}" height="${H}"/></clipPath><polygon class="past" clip-path="url(#past)" points="${area}"/>
+      <line class="pos" x1="${px}" x2="${px}" y1="4" y2="${H - B}"/><circle class="dot" cx="${Math.min(W - 8, Math.max(8, px))}" cy="${py}" r="7"/>`;
+  }
+  return `<svg class="curve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tempoverlauf der Einheit">
+    <polygon class="area" points="${area}"/>${now}<polyline class="line" points="${line}"/>
+    <text x="0" y="${H - 5}">Start</text><text x="${W}" y="${H - 5}" text-anchor="end">${Math.round(total / 60)} min</text></svg>`;
+}
+const curveBox = segs => { const d = h('div'); d.innerHTML = curve(segs); return d; };
+
+// ---------- Ansichten ----------
+let view = 'today';
+function render() {
+  document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('main').replaceChildren(...VIEWS[view]().filter(Boolean));
+}
+const capped = w => ({ ...w, speed: Math.min(w.speed, state.maxSpeed) });
+function setWeek(n) { state.week = n; state.runs = 0; state.bikes = 0; save(); render(); }
+
+const VIEWS = {
+  today() {
+    const w = capped(WEEKS[state.week - 1]), out = [], last = state.log.at(-1);
+    out.push(h('h1', {}, `Woche ${state.week}: Gehen`));
+    if (state.race) {
+      const days = daysBetween(today(), state.race), cw = calendarWeek(state.race, today());
+      if (days >= 0) out.push(h('p', { className: 'soft' }, `Noch ${days} Tage bis zum Halbmarathon.` + (cw >= 1 && cw <= PLAN_WEEKS && cw !== state.week ? ` Laut Kalender wäre Woche ${cw} dran.` : '')));
+    }
+    if (storageBroken) out.push(h('p', { className: 'warn' }, 'Gespeicherte Daten waren nicht lesbar. Unter „Mehr“ kannst du eine Sicherung laden.'));
+    const two = state.log.slice(-2);
+    if (two.length === 2 && two.every(e => e.feel === 'hard' && e.week === state.week))
+      out.push(h('div', { className: 'card' }, h('p', {}, 'Zweimal hintereinander zu schwer. Wiederhole die Woche, bevor du steigerst.'), h('button', { onclick: () => setWeek(state.week) }, 'Woche wiederholen')));
+
+    if (state.runs >= SESSIONS_PER_WEEK) {
+      const lastWeek = state.week === WEEKS.length;
+      out.push(h('div', { className: 'card' }, h('h2', { style: 'margin-top:0' }, 'Alle drei Einheiten geschafft'),
+        h('p', {}, lastWeek ? 'Die Wochen ab 9 mit den ersten Laufabschnitten kommen mit der nächsten Version.' : 'Beginne die nächste Woche am besten erst am Montag.'),
+        h('div', { className: 'stack' }, !lastWeek && h('button', { className: 'main', onclick: () => setWeek(state.week + 1) }, `Weiter mit Woche ${state.week + 1}`),
+          h('button', { onclick: () => setWeek(state.week) }, 'Woche wiederholen'))));
+    } else {
+      const segs = buildWalk(w.minutes, w.speed);
+      out.push(h('div', { className: 'card' },
+        h('strong', {}, `Einheit ${state.runs + 1} von ${SESSIONS_PER_WEEK}`), h('p', {}, `${w.minutes} Minuten, Hauptteil ${num(w.speed)} km/h`), curveBox(segs),
+        last && last.kind !== 'bike' && daysBetween(last.date, today()) <= 1 && h('p', { className: 'soft' }, 'Deine letzte Einheit ist höchstens einen Tag her. Ein Tag Pause oder Rad tut den Gelenken gut.'),
+        h('div', { className: 'stack' },
+          h('button', { className: 'main', onclick: () => openTraining(`Woche ${state.week}, ${w.minutes} min`, segs, true) }, 'Auf dem Laufband'),
+          h('button', { onclick: () => finish({ kind: 'out', title: 'Gehen draußen', seconds: w.minutes * 60, meters: 0, counts: true }) }, 'Draußen erledigt'))));
+    }
+    out.push(h('div', { className: 'card' }, h('strong', {}, 'Rad, freiwillig'), h('p', {}, state.bikes ? 'Diese Woche schon erledigt.' : `${w.bike} Minuten locker`),
+      h('button', { onclick: () => finish({ kind: 'bike', title: 'Radfahren', seconds: w.bike * 60, meters: 0, counts: true }) }, 'Radfahrt eintragen')));
+    return out;
+  },
+  plan() {
+    return [h('h1', {}, 'Plan'), h('p', { className: 'soft' }, 'Drei Einheiten pro Woche, dazu freiwillig Rad.'),
+      h('div', { className: 'card' }, h('ul', { className: 'rows' }, ...WEEKS.map((w, i) => h('li', { className: i + 1 === state.week ? 'now' : '' },
+        h('span', {}, `Woche ${i + 1}${w.easy ? ' (leichter)' : ''}`, h('br'), h('span', { className: 'soft' }, `3 × ${w.minutes} min, ${num(w.speed)} km/h`)),
+        i + 1 === state.week ? h('span', {}, `${state.runs} von 3`) : h('button', { onclick: () => { if (confirm(`Zu Woche ${i + 1} wechseln? Sie beginnt dann von vorn.`)) { view = 'today'; setWeek(i + 1); } } }, 'Wählen'))))),
+      h('p', { className: 'soft' }, 'Ab Woche 9 folgen Gehen und Joggen im Wechsel. Diese Wochen kommen mit der nächsten Version.')];
+  },
+  log() {
+    if (!state.log.length) return [h('h1', {}, 'Verlauf'), h('p', {}, 'Nach deiner ersten Einheit steht sie hier.')];
+    return [h('h1', {}, 'Verlauf'), h('div', { className: 'card' }, h('ul', { className: 'rows' }, ...state.log.map((e, i) => [e, i]).reverse().map(([e, i]) =>
+      h('li', {}, h('span', {}, `${deDate(e.date)}, ${KIND[e.kind]}`, h('br'), h('span', { className: 'soft' }, [clock(e.seconds) + ' min', e.meters ? km(e.meters) : '', FEEL[e.feel] || ''].filter(Boolean).join(', '))),
+        h('button', { onclick: () => { if (confirm(`Eintrag vom ${deDate(e.date)} löschen?`)) { state.log.splice(i, 1); save(); render(); } } }, 'Löschen')))))];
+  },
+  more() {
+    const file = h('input', { type: 'file', accept: '.json,application/json', onchange: restore });
+    return [h('h1', {}, 'Mehr'),
+      h('div', { className: 'card' }, h('strong', {}, 'Einstellungen'),
+        h('label', {}, 'Höchsttempo in km/h', h('input', { type: 'number', min: 3, max: 14, step: .5, value: state.maxSpeed, onchange: e => {
+          const v = Number(e.target.value); if (v >= 3 && v <= 14) { state.maxSpeed = Math.round(v * 10) / 10; save(); } e.target.value = state.maxSpeed; } })),
+        h('p', { className: 'soft' }, 'Schneller stellt die App das Laufband nie.'),
+        h('label', {}, 'Datum des Halbmarathons', h('input', { type: 'date', value: state.race, onchange: e => { state.race = e.target.value; save(); } }))),
+      h('div', { className: 'card' }, h('strong', {}, 'Kurztest am Laufband'), h('p', {}, 'Drei Minuten mit 2 bis 3 km/h. Prüft Verbindung, sanfte Tempowechsel und Stopp.'),
+        h('button', { onclick: () => openTraining('Kurztest, 3 min', TEST_SESSION, false) }, 'Kurztest öffnen')),
+      h('div', { className: 'card' }, h('strong', {}, 'Sicherung'),
+        h('p', {}, state.exported ? `Letzte Sicherung am ${deDate(state.exported)}.` : 'Noch keine Sicherung erstellt.'),
+        daysBetween(state.exported || state.firstUse, today()) >= 30 && h('p', { className: 'warn' }, 'Deine Daten liegen nur auf diesem Gerät. Zeit für eine neue Sicherung.'),
+        h('button', { onclick: backup }, 'Sicherung speichern'), h('label', {}, 'Sicherung laden', file)),
+      h('p', { className: 'soft' }, 'Bei Brustschmerz, Schwindel oder ungewohnter Atemnot sofort aufhören und ärztliche Hilfe holen.')];
+  }
+};
+function backup() {
+  state.exported = today(); save();
+  const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }));
+  h('a', { href: url, download: `21k-journey-${today()}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000); render();
+}
+async function restore(e) {
+  try {
+    const d = { ...FRESH, ...JSON.parse(await e.target.files[0].text()) };
+    if (!valid(d)) throw 0;
+    if (confirm(`Sicherung mit ${d.log.length} Einheiten laden? Die jetzigen Daten werden ersetzt.`)) { state = d; storageBroken = false; save(); }
+  } catch { alert('Diese Datei ist keine gültige Sicherung.'); }
+  render();
+}
+
+// ---------- Einheit speichern ----------
+function finish({ kind, title, seconds, meters, counts, resume }) {
+  const isBelt = kind === 'belt', form = $('f-form');
+  const mins = h('input', { type: 'number', min: 1, max: 600, value: Math.round(seconds / 60), required: true });
+  const dist = h('input', { type: 'number', min: 0, max: 300, step: .01, inputMode: 'decimal' });
+  const count = h('input', { type: 'checkbox', checked: counts });
+  form.replaceChildren(...[h('h1', {}, title),
+    isBelt ? h('p', {}, `${clock(seconds)} min, ${km(meters)}`) : h('label', {}, 'Dauer in Minuten', mins),
+    !isBelt && h('label', {}, 'Strecke in km, falls bekannt', dist),
+    h('fieldset', {}, h('legend', {}, 'Wie war es?'), h('div', { className: 'feel' }, ...Object.entries(FEEL).map(([k, t]) => h('label', {}, h('input', { type: 'radio', name: 'feel', value: k, checked: k === 'ok' }), h('span', {}, t))))),
+    h('label', { className: 'check' }, count, 'Für den Plan zählen'),
+    h('div', { className: 'stack' }, h('button', { className: 'main', value: 'save' }, 'Speichern'),
+      resume && h('button', { type: 'button', onclick: () => { $('finish').close('resume'); resume(); } }, 'Training fortsetzen'),
+      h('button', { type: 'button', onclick: () => { if (!isBelt || confirm('Einheit wirklich verwerfen?')) $('finish').close('drop'); } }, isBelt ? 'Verwerfen' : 'Abbrechen'))].filter(Boolean));
+  const dlg = $('finish');
+  dlg.returnValue = '';
+  dlg.oncancel = e => { if (isBelt) e.preventDefault(); };
+  dlg.onclose = () => {
+    if (dlg.returnValue === 'resume') return;
+    if (dlg.returnValue === 'save') {
+      state.log.push({ date: today(), kind, title, week: state.week, feel: form.elements.feel.value,
+        seconds: isBelt ? Math.round(seconds) : mins.value * 60, meters: isBelt ? Math.round(meters) : Math.round(dist.value * 1000) });
+      if (count.checked) kind === 'bike' ? state.bikes++ : state.runs++;
+      save();
+    }
+    if (isBelt) { localStorage.removeItem(LIVE); closeTraining(); }
+    render();
+  };
+  dlg.showModal();
+}
+
+// ---------- Training am Laufband ----------
+const belt = new Treadmill();
+let ses = null, meta = null, lastTick = 0, lastSave = 0, wake = null, busy = false, reconnecting = false;
+
+function tell(t, warn = false) { $('t-msg').textContent = t; $('t-msg').className = warn ? 'warn' : 'soft'; }
+const active = () => !!ses && (ses.status === 'running' || ses.status === 'starting');
+
+function openTraining(title, segments, counts) {
+  ses = new Session(segments, state.maxSpeed);
+  meta = { title, counts };
+  $('t-title').textContent = title;
+  $('training').hidden = false;
+  history.pushState({ training: true }, '');
+  tell(belt.connected ? 'Clip anlegen und auf die seitlichen Trittflächen stellen. Dann das Band starten.' : 'Laufband einschalten und FitShow schließen.');
+  draw();
+}
+function closeTraining() {
+  ses = null; wake?.release().catch(() => {}); wake = null;
+  if (!$('training').hidden) { $('training').hidden = true; if (history.state?.training) history.back(); }
+}
+function draw() {
+  if (!ses) return;
+  const s = ses, seg = s.segment, next = s.segments[s.idx + 1], run = active(), on = belt.connected;
+  $('t-speed').textContent = num(on ? belt.speed : 0);
+  $('t-target').textContent = s.hold !== null ? `Von Hand gewählt: ${num(s.hold)} km/h bis zum nächsten Abschnitt` : `Ziel gerade ${num(s.planned())} km/h`;
+  $('t-seg').textContent = seg.name;
+  $('t-segleft').textContent = 'noch ' + (seg.type === 'time' ? clock(s.segmentLeft()) : Math.ceil(s.segmentLeft()) + ' m');
+  $('t-left').textContent = clock(s.secondsLeft()); $('t-done').textContent = clock(s.seconds); $('t-dist').textContent = km(s.meters);
+  $('t-next').textContent = next ? `Danach: ${next.name}, ${num(s.clamp(next.from))}${next.to !== next.from ? ' bis ' + num(s.clamp(next.to)) : ''} km/h` : 'Letzter Abschnitt, danach stoppt das Band.';
+  $('t-curve').innerHTML = curve(s.segments.map(g => ({ ...g, from: s.clamp(g.from), to: s.clamp(g.to) })), s.doneSeconds());
+  $('t-connect').hidden = on; $('t-connect').disabled = busy || reconnecting;
+  $('t-connect').textContent = belt.device ? 'Neu verbinden' : 'Mit Laufband verbinden';
+  $('t-start').hidden = !on || run || s.status === 'done';
+  $('t-start').textContent = s.status === 'paused' ? 'Weiter' : 'Band starten';
+  $('t-start').disabled = busy || !!belt.stopping || belt.speed > 0;
+  $('t-run').hidden = !on || !run;
+  $('t-minus').disabled = $('t-plus').disabled = s.status !== 'running';
+  $('t-stop').hidden = !on && !s.seconds && !run;
+  $('t-close').hidden = run || s.seconds > 0;
+}
+async function keepAwake() { try { if (active() && !document.hidden) wake = await navigator.wakeLock?.request('screen'); } catch { /* nicht verfügbar */ } }
+
+$('t-connect').onclick = async () => {
+  busy = true; draw(); tell('Suche Laufband …');
+  try {
+    if (belt.device) await belt.connect(); else await belt.choose();
+    connectedAgain();
+  } catch (e) {
+    tell(e.name === 'NotFoundError' ? 'Kein Laufband ausgewählt. Ist Bluetooth an und FitShow überall geschlossen?' : 'Verbindung fehlgeschlagen: ' + e.message, true);
+    if (e.name !== 'NotFoundError' && !ses?.seconds) belt.device = null;
+  }
+  busy = false; draw();
+};
+function connectedAgain() {
+  lastTick = 0; ses?.resync();
+  tell(active() ? 'Wieder verbunden.' : `Verbunden mit ${belt.name}. Clip anlegen und auf die seitlichen Trittflächen stellen.`);
+}
+$('t-start').onclick = async () => {
+  if (!ses || belt.speed > 0) return;
+  busy = true; ses.stopWanted = false; ses.start(); lastTick = 0; draw(); tell('Das Band läuft gleich an.');
+  try { await belt.start(); }
+  catch (e) { ses?.pause(); tell('Start fehlgeschlagen: ' + e.message, true); belt.stop(); }
+  busy = false; keepAwake(); draw();
+};
+async function halt() {
+  if (ses) ses.stopWanted = true;
+  ses?.pause(); draw(); tell('Band wird gestoppt …');
+  if (!belt.connected) { tell('Keine Verbindung. Läuft das Band noch, zieh den Sicherheitsclip!', true); return false; }
+  const p = belt.stop(); draw();
+  const ok = await p;
+  ok ? tell('Band steht.') : tell('Das Band bestätigt den Stopp nicht. Läuft es noch, zieh den Sicherheitsclip!', true);
+  draw(); return ok;
+}
+function finishBelt() {
+  if (!ses || $('finish').open) return;
+  if (ses.seconds < 1) return;
+  finish({ kind: 'belt', title: ses.status === 'done' ? 'Geschafft!' : 'Training beendet', seconds: ses.seconds, meters: ses.meters,
+    counts: meta.counts && ses.doneSeconds() >= ses.totalSeconds() * .6, resume: ses.status === 'done' ? null : () => { tell('Pause. Mit „Weiter“ läuft das Band wieder an.'); draw(); } });
+}
+$('t-pause').onclick = halt;
+$('t-stop').onclick = async () => { if (await halt()) finishBelt(); else if (!belt.connected) finishBelt(); };
+$('t-minus').onclick = () => nudge(-.2);
+$('t-plus').onclick = () => nudge(.2);
+$('t-close').onclick = closeTraining;
+function nudge(d) { const v = ses?.nudge(d); if (v !== null && v !== undefined) sendSpeed(v); draw(); }
+function sendSpeed(v) { belt.setSpeed(v).catch(e => tell('Tempo nicht übertragen: ' + e.message, true)); }
+
+belt.addEventListener('data', () => {
+  if (!ses) return;
+  const now = Date.now(), dt = lastTick ? (now - lastTick) / 1000 : 0;
+  lastTick = now;
+  const was = ses.status, o = ses.tick(dt, belt.speed);
+  if (was === 'starting' && ses.status === 'running') tell('Bandlauf gestartet.');
+  // Stopp gilt auch über einen Verbindungsabbruch hinweg
+  if (ses.stopWanted && belt.speed > 0 && !belt.stopping) halt();
+  if (o.send !== null) sendSpeed(o.send);
+  if (o.segmentChanged) navigator.vibrate?.([200, 100, 200]);
+  if (o.stopped) tell('Das Band wurde angehalten. Mit „Weiter“ läuft es wieder an.');
+  if (now - lastSave > 5000 && ses.seconds) { lastSave = now; localStorage.setItem(LIVE, JSON.stringify({ title: meta.title, counts: false, seconds: ses.seconds, meters: ses.meters })); }
+  if (o.done) { navigator.vibrate?.(600); halt().then(finishBelt); }
+  draw();
+});
+belt.addEventListener('refused', e => e.detail !== 8 && tell(`Das Laufband hat Befehl ${e.detail} abgelehnt.`, true));
+belt.addEventListener('lost', async () => {
+  if (!ses) return;
+  const run = active();
+  tell(run ? 'Verbindung verloren! Das Band kann weiterlaufen. Im Zweifel den Sicherheitsclip ziehen.' : 'Verbindung verloren.', run);
+  if (run) navigator.vibrate?.([400, 150, 400, 150, 400]);
+  reconnecting = true; draw();
+  for (let i = 0; i < 6 && ses && !belt.connected; i++) {
+    await new Promise(r => setTimeout(r, 1500));
+    try { await belt.connect(); connectedAgain(); } catch { /* nächster Versuch */ }
+  }
+  reconnecting = false; draw();
+});
+setInterval(() => {
+  if (active() && belt.connected && Date.now() - belt.lastData > 5000) tell('Das Laufband meldet sich nicht. Im Zweifel den Sicherheitsclip ziehen.', true);
+}, 2000);
+
+// ---------- Rahmen ----------
+$('nav').onclick = e => { const v = e.target.dataset.view; if (v) { view = v; render(); scrollTo(0, 0); } };
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('keydown', e => { if (e.code === 'Space' && active()) { e.preventDefault(); $('t-stop').click(); } }, true);
+addEventListener('popstate', () => {
+  if ($('training').hidden) return;
+  if (active() || ses?.seconds) { history.pushState({ training: true }, ''); tell('Zum Verlassen erst STOPP drücken.', true); }
+  else closeTraining();
+});
+addEventListener('beforeunload', e => { if (active()) e.preventDefault(); });
+render();
+try {
+  const l = JSON.parse(localStorage.getItem(LIVE));
+  if (l && l.seconds >= 60) finish({ ...l, kind: 'belt', title: 'Unterbrochenes Training' }); else localStorage.removeItem(LIVE);
+} catch { localStorage.removeItem(LIVE); }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(() => {});

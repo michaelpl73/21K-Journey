@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>21K-Journey</title>
+<meta name="theme-color" content="#1f5a3c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="main"></main>
+<nav id="nav" aria-label="Bereiche">
+  <button data-view="today">Heute</button>
+  <button data-view="plan">Plan</button>
+  <button data-view="log">Verlauf</button>
+  <button data-view="more">Mehr</button>
+</nav>
+
+<section id="training" hidden aria-label="Training">
+  <header><span id="t-title"></span><button id="t-close" class="plain">Schließen</button></header>
+  <p id="t-msg" role="status"></p>
+  <div id="t-live">
+    <div class="big"><span id="t-speed">0,0</span><small> km/h</small></div>
+    <div id="t-target"></div>
+    <div class="seg"><strong id="t-seg"></strong><span id="t-segleft"></span></div>
+    <div id="t-curve"></div>
+    <div class="totals">
+      <div><b id="t-left"></b><span>noch insgesamt</span></div>
+      <div><b id="t-done"></b><span>gelaufen</span></div>
+      <div><b id="t-dist"></b><span>Strecke</span></div>
+    </div>
+    <div id="t-next"></div>
+  </div>
+  <div id="t-controls">
+    <button id="t-connect" class="main">Mit Laufband verbinden</button>
+    <button id="t-start" class="main" hidden>Band starten</button>
+    <div id="t-run" hidden>
+      <button id="t-minus" aria-label="0,2 langsamer">– 0,2</button>
+      <button id="t-pause">Pause</button>
+      <button id="t-plus" aria-label="0,2 schneller">+ 0,2</button>
+    </div>
+    <button id="t-stop" hidden>STOPP</button>
+  </div>
+</section>
+
+<dialog id="finish"><form method="dialog" id="f-form"></form></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

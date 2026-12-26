@@ -1,0 +1,12 @@
+# 21K-Journey
+
+Web-App, die ein Laufband über Bluetooth (FTMS) steuert und durch einen Trainingsplan führt.
+Läuft in Chrome auf Android und in Edge oder Chrome auf Windows. Trainingsdaten bleiben auf dem Gerät.
+
+**Sicherheit:** Immer den Sicherheitsclip tragen. Bei einem Verbindungsabbruch kann das Band weiterlaufen.
+
+## Veröffentlichen
+Alle Dateien in die oberste Ebene des Repositorys laden, dann Settings > Pages > Deploy from a branch > main, / (root).
+
+## Tests
+`node --test tests/`
