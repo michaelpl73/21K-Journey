@@ -28,11 +28,16 @@ export class Treadmill extends EventTarget {
     this.device?.removeEventListener('gattserverdisconnected', this.onLost);
     this.device = device;
     device.addEventListener('gattserverdisconnected', this.onLost);
-    await this.connect();
+    await this.connect(3);
   }
-  async connect() {
+  // Auf Android scheitert oft nur der erste Versuch, deshalb mehrere
+  async connect(tries = 1) {
     try {
-      const server = await timeout(this.device.gatt.connect(), 15000);
+      let server;
+      for (let i = 1; !server; i++) {
+        try { server = await timeout(this.device.gatt.connect(), 15000); }
+        catch (e) { this.device.gatt.disconnect(); if (i >= tries) throw e; await sleep(1200); }
+      }
       const service = await server.getPrimaryService(FTMS);
       const data = await service.getCharacteristic(DATA);
       this.cp = await service.getCharacteristic(CONTROL);

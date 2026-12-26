@@ -2,6 +2,8 @@ import { Session, segSeconds } from './engine.js';
 import { Treadmill } from './treadmill.js';
 import { WEEKS, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, buildWalk, calendarWeek, daysBetween } from './plan.js';
 
+// Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
+export const VERSION = '1.1.0';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -130,7 +132,8 @@ const VIEWS = {
         h('p', {}, state.exported ? `Letzte Sicherung am ${deDate(state.exported)}.` : 'Noch keine Sicherung erstellt.'),
         daysBetween(state.exported || state.firstUse, today()) >= 30 && h('p', { className: 'warn' }, 'Deine Daten liegen nur auf diesem Gerät. Zeit für eine neue Sicherung.'),
         h('button', { onclick: backup }, 'Sicherung speichern'), h('label', {}, 'Sicherung laden', file)),
-      h('p', { className: 'soft' }, 'Bei Brustschmerz, Schwindel oder ungewohnter Atemnot sofort aufhören und ärztliche Hilfe holen.')];
+      h('p', { className: 'soft' }, 'Bei Brustschmerz, Schwindel oder ungewohnter Atemnot sofort aufhören und ärztliche Hilfe holen.'),
+      h('p', { className: 'soft' }, `21K-Journey, Version ${VERSION}`)];
   }
 };
 function backup() {
@@ -227,11 +230,16 @@ $('t-connect').onclick = async () => {
     if (belt.device) await belt.connect(); else await belt.choose();
     connectedAgain();
   } catch (e) {
-    tell(e.name === 'NotFoundError' ? 'Kein Laufband ausgewählt. Ist Bluetooth an und FitShow überall geschlossen?' : 'Verbindung fehlgeschlagen: ' + e.message, true);
+    tell(e.name === 'NotFoundError' ? 'Kein Laufband ausgewählt. Ist Bluetooth an und FitShow überall geschlossen?' : connectHelp(e), true);
     if (e.name !== 'NotFoundError' && !ses?.seconds) belt.device = null;
   }
   busy = false; draw();
 };
+function connectHelp(e) {
+  if (!belt.device) return e.message;
+  const speaker = belt.device.name?.endsWith('-A') ? 'Dieser Eintrag ist vermutlich der Lautsprecher. Wähle den Namen ohne „-A“. Fehlt er, ist' : 'Vielleicht ist';
+  return `${belt.name}: Verbindung fehlgeschlagen. ${speaker} das Laufband noch mit FitShow oder einem anderen Gerät verbunden. Trenne es dort und schalte das Laufband kurz aus und ein. (${e.message})`;
+}
 function connectedAgain() {
   lastTick = 0; ses?.resync();
   tell(active() ? 'Wieder verbunden.' : `Verbunden mit ${belt.name}. Clip anlegen und auf die seitlichen Trittflächen stellen.`);

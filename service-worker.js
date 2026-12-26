@@ -1,5 +1,5 @@
 // Erst Netz, dann Speicher: Updates kommen sofort an, ohne Internet läuft die gespeicherte Version.
-const CACHE = 'laufbandcoach-1';
+const CACHE = 'laufbandcoach-1.1.0';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'engine.js', 'plan.js', 'treadmill.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 // Nur eigene Speicher löschen: andere Apps teilen sich dieselbe Adresse
