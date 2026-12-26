@@ -35,6 +35,13 @@ label.check input { width: 24px; height: 24px; flex: none; }
 .rows .now { font-weight: 700; }
 .rows button { min-height: 44px; padding: 4px 14px; }
 
+select { appearance: auto; }
+summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+.pair label { min-width: 0; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.tools button { min-height: 44px; padding: 4px 12px; }
+.block h2 { margin: 20px 0 0; }
+
 nav { position: fixed; inset: auto 0 0 0; display: flex; justify-content: center; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 nav button { flex: 1; max-width: 155px; min-height: 62px; border: 0; border-radius: 0; background: none; color: var(--soft); padding: 0; }
 nav button[aria-current] { color: var(--green); font-weight: 700; box-shadow: inset 0 3px var(--green); }
@@ -57,7 +64,7 @@ nav button[aria-current] { color: var(--green); font-weight: 700; box-shadow: in
 #t-soon { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: #ffd34d; color: #231a00; font-size: 24px; font-weight: 700; }
 #t-target, #t-next { color: var(--soft); }
 .seg { display: flex; justify-content: space-between; font-size: 23px; margin-top: 12px; font-variant-numeric: tabular-nums; }
-.totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; margin: 12px 0; }
 .totals b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
 .totals span { color: var(--soft); font-size: 14px; }
 #t-controls { position: sticky; bottom: 0; display: grid; gap: 10px; margin-top: 8px; padding: 6px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--bg); }
