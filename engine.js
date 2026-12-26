@@ -19,6 +19,12 @@ export function segSeconds(s) {
   return l.reduce((a, v) => a + s.amount / l.length / (v / 3.6), 0);
 }
 
+// Anzeige vor einem Wechsel: 30, 20, dann ab 10 jede Sekunde
+export function countdown(seconds) {
+  const s = Math.max(1, Math.ceil(seconds - 1e-6));
+  return s <= 10 ? s : Math.ceil(s / 10) * 10;
+}
+
 export class Session {
   constructor(segments, maxSpeed) {
     this.max = maxSpeed;

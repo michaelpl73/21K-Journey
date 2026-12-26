@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Session } from '../engine.js';
+import { Session, countdown } from '../engine.js';
 import { WEEKS, buildWalk, calendarWeek, weekDates, TEST_SESSION } from '../plan.js';
 
 const seg = (amount, from, to = from, type = 'time') => ({ name: 'x', type, amount, from, to });
@@ -101,6 +101,9 @@ test('nächster Wechsel berücksichtigt von Hand gewähltes Tempo', () => {
 test('Woche 1 braucht nur wenige Tempowechsel', () => {
   const { sent } = run(go(buildWalk(30, 4.5)), 2000);
   assert.deepEqual(sent.map(x => x[1]), [1.5, 2, 2.5, 3, 3.5, 4, 4.5, 4, 3.5, 3]);
+});
+test('Countdown zählt ab 10 jede Sekunde', () => {
+  assert.deepEqual([30, 21, 20, 11, 10, 9.2, 9, 3, 1, 0.3, 0].map(countdown), [30, 30, 20, 20, 10, 10, 9, 3, 1, 1, 1]);
 });
 test('Plan passt zum Entwurf', () => {
   assert.equal(WEEKS.length, 8);

@@ -1,10 +1,10 @@
-import { Session, segSeconds, levels } from './engine.js';
+import { Session, segSeconds, levels, countdown } from './engine.js';
 import { Treadmill } from './treadmill.js';
 import { WEEKS, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, buildWalk, calendarWeek, weekDates, daysBetween } from './plan.js';
 import { newWorkout, newSegment, newInterval, expand, check, topSpeed, weekSums, addWeight, validWeight } from './workouts.js';
 
 // Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
-export const VERSION = '1.3.0';
+export const VERSION = '1.3.1';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -298,14 +298,22 @@ function closeTraining() {
   ses = null; wake?.release().catch(() => {}); wake = null;
   if (!$('training').hidden) { $('training').hidden = true; if (history.state?.training) history.back(); }
 }
+// Läuft mit eigener Uhr, weil sich das Laufband nicht genau jede Sekunde meldet
+function drawSoon() {
+  const box = $('t-soon');
+  if (ses?.status !== 'running' || !belt.connected) { box.hidden = true; return; }
+  const ch = ses.nextChange(), left = ch.seconds - (lastTick ? Math.min(2, (Date.now() - lastTick) / 1000) : 0);
+  box.hidden = left > 30;
+  const n = countdown(left), text = `In ${n} ${n === 1 ? 'Sekunde' : 'Sekunden'}: ${ch.speed ? num(ch.speed) + ' km/h' : 'Band stoppt'}`;
+  if (!box.hidden && box.textContent !== text) box.textContent = text;
+}
+setInterval(drawSoon, 200);
 function draw() {
   if (!ses) return;
   const s = ses, seg = s.segment, next = s.segments[s.idx + 1], run = active(), on = belt.connected;
   $('t-speed').textContent = num(on ? belt.speed : 0);
   $('t-target').textContent = s.hold !== null ? `Von Hand gewählt: ${num(s.hold)} km/h bis zum nächsten Abschnitt` : `Ziel gerade ${num(s.planned())} km/h`;
-  const ch = s.nextChange(), soon = s.status === 'running' && ch.seconds <= 30;
-  $('t-soon').hidden = !soon;
-  if (soon) $('t-soon').textContent = `In ${Math.max(10, Math.ceil(ch.seconds / 10 - 1e-6) * 10)} Sekunden: ${ch.speed ? num(ch.speed) + ' km/h' : 'Band stoppt'}`;
+  drawSoon();
   $('t-seg').textContent = seg.name;
   $('t-segleft').textContent = 'noch ' + (seg.type === 'time' ? clock(s.segmentLeft()) : Math.ceil(s.segmentLeft()) + ' m');
   $('t-left').textContent = clock(s.secondsLeft()); $('t-done').textContent = clock(s.seconds); $('t-dist').textContent = km(s.meters);
