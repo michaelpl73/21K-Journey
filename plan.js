@@ -24,4 +24,9 @@ const day = iso => { const [y, m, d] = iso.split('-').map(Number); return Date.U
 export function calendarWeek(raceIso, todayIso) {
   return Math.floor((day(todayIso) - (day(raceIso) - PLAN_WEEKS * 7 + 1)) / 7) + 1;
 }
+// Montag bis Sonntag einer Planwoche als ISO-Daten
+export function weekDates(raceIso, week) {
+  const first = day(raceIso) - PLAN_WEEKS * 7 + 1 + (week - 1) * 7, iso = d => new Date(d * 864e5).toISOString().slice(0, 10);
+  return [iso(first), iso(first + 6)];
+}
 export function daysBetween(aIso, bIso) { return day(bIso) - day(aIso); }

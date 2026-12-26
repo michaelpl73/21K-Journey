@@ -1,19 +1,29 @@
 // Trainingslogik ohne Bluetooth und Oberfläche.
 // Abschnitt: { name, type: 'time' | 'dist', amount (Sekunden oder Meter), from, to (km/h) }
 export const MIN_SPEED = 1;
-const STEP_UP = 0.5, STEP_DOWN = 1, STEP_EVERY = 10, SMALLEST = 0.2;
+const STEP_UP = 0.5, STEP_DOWN = 1, STEP_EVERY = 10;
+const LEVEL = 0.5;               // Stufenhöhe in steigenden und fallenden Abschnitten
+export const WARN_AT = [10, 20, 30]; // Sekunden vor einem Tempowechsel
 const SETTLE = 4;   // Sekunden, bis eine Abweichung als Tastendruck am Laufband gilt
 
 const r1 = v => Math.round(v * 10) / 10;
 
+// Steigende und fallende Abschnitte laufen in wenigen gleich langen Stufen, weil das Band bei jedem Wechsel piept
+export function levels(s) {
+  const n = Math.ceil(Math.abs(s.to - s.from) / LEVEL - 1e-9);
+  return Array.from({ length: n + 1 }, (_, i) => n ? r1(s.from + (s.to - s.from) * i / n) : s.from);
+}
 export function segSeconds(s) {
-  return s.type === 'time' ? s.amount : s.amount / ((s.from + s.to) / 2 / 3.6);
+  if (s.type === 'time') return s.amount;
+  const l = levels(s);
+  return l.reduce((a, v) => a + s.amount / l.length / (v / 3.6), 0);
 }
 
 export class Session {
   constructor(segments, maxSpeed) {
-    this.segments = segments;
     this.max = maxSpeed;
+    this.segments = segments.map(s => ({ ...s, from: this.clamp(s.from), to: this.clamp(s.to) }));
+    this.warned = 0;
     this.idx = 0;
     this.pos = 0;            // Sekunden oder Meter im aktuellen Abschnitt
     this.seconds = 0;
@@ -32,13 +42,30 @@ export class Session {
   resync() { this.commanded = null; }
 
   planned() {
-    const s = this.segment;
-    return this.clamp(s.from + (s.to - s.from) * Math.min(1, this.pos / s.amount));
+    const l = levels(this.segment);
+    return l[Math.min(l.length - 1, Math.floor(this.pos / this.segment.amount * l.length + 1e-9))];
+  }
+  // Nächster geplanter Wechsel: { seconds, speed }, speed 0 = Ende der Einheit
+  nextChange() {
+    const now = this.hold ?? this.planned();
+    let seconds = 0;
+    for (let i = this.idx; i < this.segments.length; i++) {
+      const s = this.segments[i], l = levels(s), part = s.amount / l.length;
+      for (let k = 0; k < l.length; k++) {
+        const end = part * (k + 1), at = i === this.idx ? this.pos : 0;
+        if (end <= at + 1e-9) continue;
+        const held = i === this.idx && this.hold !== null, v = held ? this.hold : l[k];
+        if (v !== now) return { seconds, speed: v };
+        const left = end - Math.max(at, part * k);
+        seconds += s.type === 'time' ? left : left / (v / 3.6);
+      }
+    }
+    return { seconds, speed: 0 };
   }
 
-  // Einmal je Laufbandmeldung. Liefert { send, segmentChanged, stopped, done }.
+  // Einmal je Laufbandmeldung. Liefert { send, warn, segmentChanged, stopped, done }.
   tick(dt, actual) {
-    const out = { send: null, segmentChanged: false, stopped: false, done: false };
+    const out = { send: null, warn: 0, segmentChanged: false, stopped: false, done: false };
     if (this.status === 'starting') {
       if (actual <= 0) return out;
       this.status = 'running';
@@ -61,11 +88,12 @@ export class Session {
 
     const target = this.hold ?? this.planned();
     const diff = r1(target - this.commanded);
-    const s = this.segment;
-    const small = Math.abs(diff) < SMALLEST && target !== this.clamp(s.to);
-    if (diff !== 0 && !small && this.sinceCommand >= STEP_EVERY) {
+    if (diff !== 0 && this.sinceCommand >= STEP_EVERY) {
       out.send = this.command(this.commanded + Math.max(-STEP_DOWN, Math.min(STEP_UP, diff)));
     }
+    const left = this.nextChange().seconds, mark = WARN_AT.find(m => left <= m) ?? 0;
+    if (mark && mark !== this.warned) out.warn = mark;
+    this.warned = mark;
     return out;
   }
   advance(dt, actual, out) {

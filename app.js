@@ -1,9 +1,9 @@
-import { Session, segSeconds } from './engine.js';
+import { Session, segSeconds, levels } from './engine.js';
 import { Treadmill } from './treadmill.js';
-import { WEEKS, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, buildWalk, calendarWeek, daysBetween } from './plan.js';
+import { WEEKS, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, buildWalk, calendarWeek, weekDates, daysBetween } from './plan.js';
 
 // Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
-export const VERSION = '1.1.1';
+export const VERSION = '1.2.0';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -23,7 +23,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const deDate = iso => iso.split('-').reverse().join('.');
 
 // ---------- Speicher ----------
-const FRESH = { maxSpeed: 6, race: '', week: 1, runs: 0, bikes: 0, log: [], exported: '', firstUse: today() };
+const FRESH = { maxSpeed: 6, sound: true, race: '', week: 1, runs: 0, bikes: 0, log: [], exported: '', firstUse: today() };
 function valid(d) {
   const iso = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);
   return d && Array.isArray(d.log) && d.maxSpeed >= 3 && d.maxSpeed <= 14 && Number.isInteger(d.week) && d.week >= 1 && d.week <= WEEKS.length
@@ -47,7 +47,10 @@ function curve(segments, doneSeconds = null) {
   const top = Math.max(...segments.flatMap(s => [s.from, s.to])) * 1.2;
   const y = v => H - B - v / top * (H - B - 8), x = t => t / total * W;
   const pts = []; let t = 0;
-  for (const s of segments) { pts.push([x(t), y(s.from)]); t += segSeconds(s); pts.push([x(t), y(s.to)]); }
+  for (const s of segments) {
+    const l = levels(s);
+    for (const v of l) { pts.push([x(t), y(v)]); t += s.type === 'time' ? s.amount / l.length : s.amount / l.length / (v / 3.6); pts.push([x(t), y(v)]); }
+  }
   const line = pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
   const area = `0,${H - B} ${line} ${W},${H - B}`;
   let now = '';
@@ -107,8 +110,10 @@ const VIEWS = {
   },
   plan() {
     return [h('h1', {}, 'Plan'), h('p', { className: 'soft' }, 'Drei Einheiten pro Woche, dazu freiwillig Rad.'),
+      !state.race && h('p', { className: 'card' }, 'Trage unter „Mehr“ das Datum des Halbmarathons ein. Dann steht hier zu jeder Woche das Datum.'),
       h('div', { className: 'card' }, h('ul', { className: 'rows' }, ...WEEKS.map((w, i) => h('li', { className: i + 1 === state.week ? 'now' : '' },
-        h('span', {}, `Woche ${i + 1}${w.easy ? ' (leichter)' : ''}`, h('br'), h('span', { className: 'soft' }, `3 × ${w.minutes} min, ${num(w.speed)} km/h`)),
+        h('span', {}, `Woche ${i + 1}${w.easy ? ' (leichter)' : ''}`, h('br'),
+          state.race && h('span', {}, weekDates(state.race, i + 1).map(deDate).join(' bis ')), state.race && h('br'), h('span', { className: 'soft' }, `3 × ${w.minutes} min, ${num(w.speed)} km/h`)),
         i + 1 === state.week ? h('span', {}, `${state.runs} von 3`) : h('button', { onclick: () => { if (confirm(`Zu Woche ${i + 1} wechseln? Sie beginnt dann von vorn.`)) { view = 'today'; setWeek(i + 1); } } }, 'Wählen'))))),
       h('p', { className: 'soft' }, 'Ab Woche 9 folgen Gehen und Joggen im Wechsel. Diese Wochen kommen mit der nächsten Version.')];
   },
@@ -125,6 +130,7 @@ const VIEWS = {
         h('label', {}, 'Höchsttempo in km/h', h('input', { type: 'number', min: 3, max: 14, step: .5, value: state.maxSpeed, onchange: e => {
           const v = Number(e.target.value); if (v >= 3 && v <= 14) { state.maxSpeed = Math.round(v * 10) / 10; save(); } e.target.value = state.maxSpeed; } })),
         h('p', { className: 'soft' }, 'Schneller stellt die App das Laufband nie.'),
+        h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: state.sound, onchange: e => { state.sound = e.target.checked; save(); if (state.sound) beep(); } }), 'Ton 30, 20 und 10 Sekunden vor Tempowechseln'),
         h('label', {}, 'Datum des Halbmarathons', h('input', { type: 'date', value: state.race, onchange: e => { state.race = e.target.value; save(); } }))),
       h('div', { className: 'card' }, h('strong', {}, 'Kurztest am Laufband'), h('p', {}, 'Drei Minuten mit 2 bis 3 km/h. Prüft Verbindung, sanfte Tempowechsel und Stopp.'),
         h('button', { onclick: () => openTraining('Kurztest, 3 min', TEST_SESSION, false) }, 'Kurztest öffnen')),
@@ -182,6 +188,18 @@ function finish({ kind, title, seconds, meters, counts, resume }) {
   dlg.showModal();
 }
 
+// ---------- Hinweiston ----------
+let audio = null;
+function beep() {
+  if (!state.sound) return;
+  try {
+    audio ??= new AudioContext(); audio.resume();
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    o.frequency.value = 660; g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.4, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .35);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .4);
+  } catch { /* ohne Ton weiter */ }
+}
+
 // ---------- Training am Laufband ----------
 const belt = new Treadmill();
 let ses = null, meta = null, lastTick = 0, lastSave = 0, wake = null, busy = false, reconnecting = false;
@@ -207,11 +225,14 @@ function draw() {
   const s = ses, seg = s.segment, next = s.segments[s.idx + 1], run = active(), on = belt.connected;
   $('t-speed').textContent = num(on ? belt.speed : 0);
   $('t-target').textContent = s.hold !== null ? `Von Hand gewählt: ${num(s.hold)} km/h bis zum nächsten Abschnitt` : `Ziel gerade ${num(s.planned())} km/h`;
+  const ch = s.nextChange(), soon = s.status === 'running' && ch.seconds <= 30;
+  $('t-soon').hidden = !soon;
+  if (soon) $('t-soon').textContent = `In ${Math.max(10, Math.ceil(ch.seconds / 10 - 1e-6) * 10)} Sekunden: ${ch.speed ? num(ch.speed) + ' km/h' : 'Band stoppt'}`;
   $('t-seg').textContent = seg.name;
   $('t-segleft').textContent = 'noch ' + (seg.type === 'time' ? clock(s.segmentLeft()) : Math.ceil(s.segmentLeft()) + ' m');
   $('t-left').textContent = clock(s.secondsLeft()); $('t-done').textContent = clock(s.seconds); $('t-dist').textContent = km(s.meters);
   $('t-next').textContent = next ? `Danach: ${next.name}, ${num(s.clamp(next.from))}${next.to !== next.from ? ' bis ' + num(s.clamp(next.to)) : ''} km/h` : 'Letzter Abschnitt, danach stoppt das Band.';
-  $('t-curve').innerHTML = curve(s.segments.map(g => ({ ...g, from: s.clamp(g.from), to: s.clamp(g.to) })), s.doneSeconds());
+  $('t-curve').innerHTML = curve(s.segments, s.doneSeconds());
   $('t-connect').hidden = on; $('t-connect').disabled = busy || reconnecting;
   $('t-connect').textContent = belt.device ? 'Neu verbinden' : 'Mit Laufband verbinden';
   $('t-start').hidden = !on || run || s.status === 'done';
@@ -246,7 +267,7 @@ function connectedAgain() {
 }
 $('t-start').onclick = async () => {
   if (!ses || belt.speed > 0) return;
-  busy = true; ses.stopWanted = false; ses.start(); lastTick = 0; draw(); tell('Das Band läuft gleich an.');
+  beep(); busy = true; ses.stopWanted = false; ses.start(); lastTick = 0; draw(); tell('Das Band läuft gleich an.');
   try { await belt.start(); }
   catch (e) { ses?.pause(); tell('Start fehlgeschlagen: ' + e.message, true); belt.stop(); }
   busy = false; keepAwake(); draw();
@@ -283,6 +304,7 @@ belt.addEventListener('data', () => {
   // Stopp gilt auch über einen Verbindungsabbruch hinweg
   if (ses.stopWanted && belt.speed > 0 && !belt.stopping) halt();
   if (o.send !== null) sendSpeed(o.send);
+  if (o.warn) { beep(); navigator.vibrate?.(250); }
   if (o.segmentChanged) navigator.vibrate?.([200, 100, 200]);
   if (o.stopped) tell('Das Band wurde angehalten. Mit „Weiter“ läuft es wieder an.');
   if (now - lastSave > 5000 && ses.seconds) { lastSave = now; localStorage.setItem(LIVE, JSON.stringify({ title: meta.title, counts: false, seconds: ses.seconds, meters: ses.meters })); }

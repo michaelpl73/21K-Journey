@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from '../engine.js';
-import { WEEKS, buildWalk, calendarWeek, TEST_SESSION } from '../plan.js';
+import { WEEKS, buildWalk, calendarWeek, weekDates, TEST_SESSION } from '../plan.js';
 
 const seg = (amount, from, to = from, type = 'time') => ({ name: 'x', type, amount, from, to });
 // Laufband, das jedem Befehl sofort folgt
@@ -89,10 +89,25 @@ test('Plus und Minus wirken sofort, Minimum 1 km/h', () => {
   for (let i = 0; i < 20; i++) s.nudge(-0.2);
   assert.equal(s.commanded, 1);
 });
+test('warnt 30, 20 und 10 s vor jedem Wechsel und vor dem Ende', () => {
+  const s = go([seg(120, 3, 4), seg(60, 4), seg(60, 3)]); const w = []; let v = 1;
+  for (let t = 1; t <= 260 && s.status !== 'done'; t++) { const o = s.tick(1, v); if (o.send !== null) v = o.send; if (o.warn) w.push([Math.round(s.seconds), o.warn]); }
+  assert.deepEqual(w, [40, 80, 180, 240].flatMap(c => [[c - 30, 30], [c - 20, 20], [c - 10, 10]]));
+});
+test('nächster Wechsel berücksichtigt von Hand gewähltes Tempo', () => {
+  const s = go([seg(120, 3, 4), seg(60, 4)]); run(s, 60); s.nudge(0.2);
+  assert.equal(s.nextChange().speed, 4); assert.ok(Math.abs(s.nextChange().seconds - 61) <= 1);
+});
+test('Woche 1 braucht nur wenige Tempowechsel', () => {
+  const { sent } = run(go(buildWalk(30, 4.5)), 2000);
+  assert.deepEqual(sent.map(x => x[1]), [1.5, 2, 2.5, 3, 3.5, 4, 4.5, 4, 3.5, 3]);
+});
 test('Plan passt zum Entwurf', () => {
   assert.equal(WEEKS.length, 8);
   for (const w of WEEKS) { assert.ok(w.minutes <= 45 && w.speed <= 6); assert.equal(buildWalk(w.minutes, w.speed).reduce((a, s) => a + s.amount, 0), w.minutes * 60); }
   assert.ok(TEST_SESSION.every(s => Math.max(s.from, s.to) <= 3));
+  assert.deepEqual(weekDates('2030-06-30', 1), ['2029-03-26', '2029-04-01']);
+  assert.equal(weekDates('2030-06-30', 66)[1], '2030-06-30');
   assert.equal(calendarWeek('2030-06-30', '2029-03-25'), 0);
   assert.equal(calendarWeek('2030-06-30', '2029-03-26'), 1);
   assert.equal(calendarWeek('2030-06-30', '2030-06-30'), 66);
