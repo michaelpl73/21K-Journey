@@ -4,7 +4,7 @@ import { weekPlan, buffersFrom, PHASES, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESS
 import { newWorkout, newSegment, newInterval, expand, check, topSpeed, weekSums, addWeight, validWeight } from './workouts.js';
 
 // Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
-export const VERSION = '1.5.1';
+export const VERSION = '1.5.2';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -115,7 +115,7 @@ function editor() {
     ...draft.blocks.map((b, i) => h('div', { className: 'card block' }, h('strong', {}, b.kind === 'int' ? `${i + 1}. Intervall` : `${i + 1}. Abschnitt`),
       ...(b.kind === 'int' ? [number('Wiederholungen', b.repeat, v => { b.repeat = v; }, { min: 2, max: 30, step: 1 }), h('h2', {}, 'Im Wechsel: zuerst'), fields(b.a), h('h2', {}, 'dann'), fields(b.b)] : [fields(b)]),
       h('div', { className: 'tools' }, h('button', { ariaLabel: `Block ${i + 1} nach oben`, disabled: i === 0, onclick: () => move(i, -1) }, 'Nach oben'), h('button', { ariaLabel: `Block ${i + 1} nach unten`, disabled: i === draft.blocks.length - 1, onclick: () => move(i, 1) }, 'Nach unten'),
-        h('button', { ariaLabel: `Block ${i + 1} entfernen`, onclick: () => { draft.blocks.splice(i, 1); dirty = true; render(); } }, 'Entfernen')))),
+        h('button', { className: 'quiet', ariaLabel: `Block ${i + 1} entfernen`, onclick: () => { draft.blocks.splice(i, 1); dirty = true; render(); } }, 'Entfernen')))),
     h('div', { className: 'pair', style: 'margin-top:16px' }, h('button', { onclick: () => add(newSegment()) }, '+ Abschnitt'), h('button', { onclick: () => add(newInterval()) }, '+ Intervall')),
     h('p', { className: 'soft' }, 'Das Laufband wird höchstens um 0,5 km/h je 10 Sekunden schneller. Plane schnelle Abschnitte deshalb nicht zu kurz.'), error,
     h('div', { className: 'stack' }, h('button', { className: 'main', onclick: () => {
@@ -134,7 +134,7 @@ const VIEWS = {
     out.push(h('div', { className: 'hero' }, bib));
     if (state.race) {
       const days = daysBetween(today(), state.race), cw = calendarWeek(state.race, today()), behind = Math.min(cw, PLAN_WEEKS) - state.week, left = buffersFrom(state.week);
-      if (days >= 0) bib.append(h('p', {}, days ? `Noch ${days} ${days === 1 ? 'Tag' : 'Tage'} bis zum Halbmarathon.` : 'Heute ist dein Halbmarathon. Viel Erfolg!', cw >= 1 && behind !== 0 ? ` Laut Kalender ist Woche ${Math.min(cw, PLAN_WEEKS)} dran.` : ''));
+      if (days >= 0) bib.append(h('p', {}, days ? `Noch ${days} ${days === 1 ? 'Tag' : 'Tage'} bis zum Halbmarathon.` : 'Heute ist dein Halbmarathon. Viel Erfolg.', cw >= 1 && behind !== 0 ? ` Laut Kalender ist Woche ${Math.min(cw, PLAN_WEEKS)} dran.` : ''));
       if (days >= 0 && behind > left) out.push(h('p', { className: 'warn' }, `Du liegst ${behind} ${behind === 1 ? 'Woche' : 'Wochen'} zurück, übrig ${left === 1 ? 'ist eine Pufferwoche' : `sind ${left} Pufferwochen`}. Hol das nicht durch Auslassen auf, sondern plane lieber einen späteren Halbmarathon.`));
       else if (w.buffer && behind > 0 && !finished) out.push(h('div', { className: 'card' }, h('p', {}, 'Das ist eine Pufferwoche. Weil du zurückliegst, kannst du sie auslassen, wenn du dich gut fühlst.'), h('button', { onclick: () => setWeek(state.week + 1) }, 'Pufferwoche auslassen')));
     }
@@ -146,14 +146,14 @@ const VIEWS = {
 
     if (finished) {
       const end = state.week === PLAN_WEEKS;
-      out.push(h('div', { className: 'card' }, h('h2', { style: 'margin-top:0' }, end ? 'Plan geschafft. Glückwunsch!' : 'Alle drei Einheiten geschafft'),
+      out.push(h('div', { className: 'card' }, h('h2', { style: 'margin-top:0' }, end ? 'Plan geschafft, Glückwunsch' : 'Alle drei Einheiten geschafft'),
         h('p', {}, end ? 'Erhol dich jetzt ein bis zwei Wochen mit Gehen und Radfahren.' : 'Beginne die nächste Woche am besten erst am Montag.'),
         !end && h('div', { className: 'stack' }, h('button', { className: 'main', onclick: () => setWeek(state.week + 1) }, `Weiter mit Woche ${state.week + 1}`),
           h('button', { onclick: () => setWeek(state.week) }, 'Woche wiederholen'))));
     } else {
       const x = w.sessions[state.runs], secs = sum(x.segments), need = Math.max(...x.segments.flatMap(s => [s.from, s.to]));
       out.push(h('div', { className: 'session' },
-        h('div', { className: 'laps', 'aria-hidden': 'true' }, ...Array.from({ length: SESSIONS_PER_WEEK }, (_, i) => h('i', { className: i <= state.runs ? 'on' : '' }))),
+        h('div', { className: 'laps', 'aria-hidden': 'true' }, ...Array.from({ length: SESSIONS_PER_WEEK }, (_, i) => h('i', { className: i < state.runs ? 'on' : i === state.runs ? 'now' : '' }))),
         h('div', { className: 'soft' }, `Einheit ${state.runs + 1} von ${SESSIONS_PER_WEEK}`), h('h2', {}, x.title), h('p', {}, x.info), curveBox(x.segments),
         need > state.maxSpeed && h('div', { className: 'notice' }, h('p', {}, `Diese Einheit braucht ${num(need)} km/h. Dein Höchsttempo steht auf ${num(state.maxSpeed)} km/h, schneller läuft das Band nicht.`),
           h('button', { onclick: () => { if (confirm(`Höchsttempo auf ${num(need)} km/h erhöhen?`)) { state.maxSpeed = need; save(); render(); } } }, `Auf ${num(need)} km/h erhöhen`)),
@@ -192,7 +192,7 @@ const VIEWS = {
           top > state.maxSpeed && h('p', { className: 'soft' }, `Geplant sind bis ${num(top)} km/h. Dein Höchsttempo unter „Mehr“ begrenzt auf ${num(state.maxSpeed)} km/h.`),
           h('div', { className: 'stack' }, h('button', { className: 'main', ariaLabel: `${w.name} auf dem Laufband`, onclick: () => openTraining(w.name, segs, false) }, 'Auf dem Laufband'),
             h('div', { className: 'pair' }, h('button', { ariaLabel: `${w.name} bearbeiten`, onclick: () => edit(structuredClone(w)) }, 'Bearbeiten'),
-              h('button', { ariaLabel: `${w.name} löschen`, onclick: () => { if (confirm(`„${w.name}“ löschen?`)) { state.workouts = state.workouts.filter(x => x !== w); save(); render(); } } }, 'Löschen'))));
+              h('button', { className: 'quiet', ariaLabel: `${w.name} löschen`, onclick: () => { if (confirm(`„${w.name}“ löschen?`)) { state.workouts = state.workouts.filter(x => x !== w); save(); render(); } } }, 'Löschen'))));
       }),
       h('div', { className: 'stack' }, h('button', { className: state.workouts.length ? '' : 'main', onclick: () => edit(newWorkout(String(Date.now()))) }, 'Neue Einheit'))];
   },
@@ -206,20 +206,20 @@ const VIEWS = {
           state.weights = addWeight(ws, today(), v); save(); render(); } }, 'Gewicht speichern')),
         ws.length > 1 && h('p', {}, `Seit ${deDate(ws[0].date)}: ${signed(ws.at(-1).kg - ws[0].kg)} kg`),
         ws.length > 0 && h('details', {}, h('summary', {}, `Alle Einträge (${ws.length})`), h('ul', { className: 'rows' }, ...ws.map((e, n) => h('li', {}, h('span', {}, `${num(e.kg)} kg`, h('br'), h('span', { className: 'soft' }, deDate(e.date) + (n ? `, ${signed(e.kg - ws[n - 1].kg)} kg` : ''))),
-          h('button', { ariaLabel: `Gewicht vom ${deDate(e.date)} löschen`, onclick: () => { if (confirm(`Gewicht vom ${deDate(e.date)} löschen?`)) { state.weights = ws.filter(x => x !== e); save(); render(); } } }, 'Löschen'))).reverse()))),
+          h('button', { className: 'quiet', ariaLabel: `Gewicht vom ${deDate(e.date)} löschen`, onclick: () => { if (confirm(`Gewicht vom ${deDate(e.date)} löschen?`)) { state.weights = ws.filter(x => x !== e); save(); render(); } } }, 'Löschen'))).reverse()))),
       !state.log.length && h('p', {}, 'Nach deiner ersten Einheit steht sie hier.'),
       ...weekSums(state.log).map(w => h('div', { className: 'card' }, h('strong', {}, `${deDate(w.from)} bis ${deDate(w.to)}`),
         h('div', { className: 'totals' }, h('div', {}, h('b', {}, String(w.count)), h('span', {}, w.count === 1 ? 'Einheit' : 'Einheiten')), h('div', {}, h('b', {}, dur(w.seconds)), h('span', {}, 'Dauer')),
           h('div', {}, h('b', {}, km1(w.foot)), h('span', {}, 'zu Fuß')), w.bike > 0 && h('div', {}, h('b', {}, km1(w.bike)), h('span', {}, 'Rad'))),
         h('ul', { className: 'rows' }, ...w.entries.map(e => h('li', {}, h('span', {}, `${deDate(e.date)}, ${KIND[e.kind]}`, h('br'), h('span', { className: 'soft' }, [clock(e.seconds) + ' min', e.meters ? km(e.meters) : '', FEEL[e.feel] || ''].filter(Boolean).join(', '))),
-          h('button', { ariaLabel: `${KIND[e.kind]} vom ${deDate(e.date)} löschen`, onclick: () => { if (confirm(`Eintrag vom ${deDate(e.date)} löschen?`)) { state.log.splice(e.index, 1); save(); render(); } } }, 'Löschen'))))))];
+          h('button', { className: 'quiet', ariaLabel: `${KIND[e.kind]} vom ${deDate(e.date)} löschen`, onclick: () => { if (confirm(`Eintrag vom ${deDate(e.date)} löschen?`)) { state.log.splice(e.index, 1); save(); render(); } } }, 'Löschen'))))))];
   },
   more() {
     const file = h('input', { type: 'file', accept: '.json,application/json', onchange: restore });
     return [h('h1', {}, 'Mehr'),
       h('div', { className: 'card' }, h('strong', {}, 'Einstellungen'),
-        h('label', {}, 'Höchsttempo in km/h', h('input', { type: 'number', min: 3, max: 14, step: .5, value: state.maxSpeed, onchange: e => {
-          const v = Number(e.target.value); if (v >= 3 && v <= 14) { state.maxSpeed = Math.round(v * 10) / 10; save(); } e.target.value = state.maxSpeed; } })),
+        h('label', {}, 'Höchsttempo in km/h', h('input', { type: 'number', min: 3, max: 14, step: .5, value: state.maxSpeed.toFixed(1), onchange: e => {
+          const v = Number(e.target.value); if (v >= 3 && v <= 14) { state.maxSpeed = Math.round(v * 10) / 10; save(); } e.target.value = state.maxSpeed.toFixed(1); } })),
         h('p', { className: 'soft' }, 'Schneller stellt die App das Laufband nie.'),
         h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: state.sound, onchange: e => { state.sound = e.target.checked; save(); if (state.sound) beep(); } }), 'Ton 30, 20 und 10 Sekunden vor Tempowechseln'),
         h('label', {}, 'Laufabschnitte im Plan anpassen', h('select', { onchange: e => { state.adjust = Number(e.target.value); save(); } },
@@ -387,7 +387,7 @@ async function halt() {
 function finishBelt() {
   if (!ses || $('finish').open) return;
   if (ses.seconds < 1) return;
-  finish({ kind: 'belt', title: ses.status === 'done' ? 'Geschafft!' : 'Training beendet', seconds: ses.seconds, meters: ses.meters,
+  finish({ kind: 'belt', title: ses.status === 'done' ? 'Geschafft' : 'Training beendet', seconds: ses.seconds, meters: ses.meters,
     counts: meta.counts && ses.doneSeconds() >= ses.totalSeconds() * .6, resume: ses.status === 'done' ? null : () => { tell('Pause. Mit „Weiter“ läuft das Band wieder an.'); draw(); } });
 }
 $('t-pause').onclick = halt;
