@@ -113,3 +113,13 @@ test('Plan passt zum Entwurf', () => {
   assert.equal(calendarWeek('2030-06-30', '2029-03-26'), 1);
   assert.equal(calendarWeek('2030-06-30', '2030-06-30'), 66);
 });
+
+test('Unterbrochenes Training geht pausiert an derselben Stelle weiter', () => {
+  const seg = (amount, v) => ({ name: 'x', type: 'time', amount, from: v, to: v });
+  const a = new Session([seg(60, 3), seg(60, 4)], 6); a.start(); for (let i = 0; i < 80; i++) a.tick(1, 3);
+  const d = JSON.parse(JSON.stringify(a.snapshot())), b = Session.restore(d, 6);
+  assert.equal(b.status, 'paused'); assert.equal(b.idx, 1); assert.equal(b.pos, a.pos); assert.equal(b.seconds, a.seconds); assert.equal(b.secondsLeft(), a.secondsLeft());
+  assert.equal(b.tick(1, 3).send, null); b.start(); assert.equal(b.status, 'starting');
+  for (const bad of [null, {}, { ...d, idx: 9 }, { ...d, pos: 999 }, { ...d, segments: [{}] }, { ...d, seconds: 'x' }, { ...d, pos: 60 }]) assert.equal(Session.restore(bad, 6), null);
+  assert.equal(Session.restore(d, 3.5).segment.from, 3.5);
+});

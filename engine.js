@@ -39,6 +39,17 @@ export class Session {
     this.hold = null;        // von Hand gewähltes Tempo, gilt bis zum nächsten Abschnitt
     this.sinceCommand = 0;
   }
+  // Zwischenstand, um nach einem Absturz der App weiterzumachen
+  snapshot() { const { segments, idx, pos, seconds, meters } = this; return { segments, idx, pos, seconds, meters }; }
+  // Immer pausiert: Das Band läuft erst nach einem Tipp wieder an. null bei unbrauchbaren Daten
+  static restore(d, maxSpeed) {
+    const n = v => Number.isFinite(v) && v >= 0;
+    if (!d || !Array.isArray(d.segments) || !d.segments.every(s => s && typeof s.name === 'string' && ['time', 'dist'].includes(s.type) && s.amount > 0 && n(s.amount) && s.from > 0 && n(s.from) && s.to > 0 && n(s.to))
+      || !Number.isInteger(d.idx) || !d.segments[d.idx] || !n(d.pos) || d.pos > d.segments[d.idx].amount || !n(d.seconds) || !n(d.meters)) return null;
+    const s = new Session(d.segments, maxSpeed);
+    s.idx = d.idx; s.pos = d.pos; s.seconds = d.seconds; s.meters = d.meters; s.status = 'paused';
+    return s.secondsLeft() > 1 ? s : null;
+  }
   get segment() { return this.segments[this.idx]; }
   clamp(v) { return r1(Math.min(this.max, Math.max(MIN_SPEED, v))); }
 

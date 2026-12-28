@@ -9,6 +9,7 @@ Läuft in Chrome auf Android und in Edge oder Chrome auf Windows. Trainingsdaten
 Alle Dateien in die oberste Ebene des Repositorys laden, dann Settings > Pages > Deploy from a branch > main, / (root).
 
 ## Versionen
+- **1.6.0** (28.12.2026): Löschen korrigiert den Wochenstand, Startknopf ohne Scrollen sichtbar, Sicherungshinweis auf „Heute“, unterbrochenes Training fortsetzen, Einheiten mit Datum nachtragen
 - **1.5.2** (28.12.2026): Feinschliff an Abständen, Schriftgrößen und Tasten, Fortschritt zeigt nur erledigte Einheiten als voll
 - **1.5.1** (28.12.2026): Deutlichere Tasten und Felder, Training im Querformat, bessere Bedienung mit Vorlesefunktion und Tastatur
 - **1.5.0** (28.12.2026): Neues Aussehen mit Startnummer, großen Ziffern und Countdown im Training

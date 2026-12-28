@@ -56,6 +56,14 @@ export function weekSums(log) {
   return [...weeks.values()].sort((a, b) => a.from < b.from ? 1 : -1);
 }
 
+// Eintrag löschen und den Wochenstand zurücknehmen, wenn er in der laufenden Woche mitgezählt hat.
+// cycle zählt die begonnenen Wochen. Ältere Einträge haben keinen, dann entscheidet legacy.
+export function removeEntry(state, index, legacy = false) {
+  const e = state.log[index], counted = e.cycle === undefined ? legacy : e.cycle !== null && e.cycle === state.cycle, key = e.kind === 'bike' ? 'bikes' : 'runs';
+  return { ...state, log: state.log.filter((_, i) => i !== index), [key]: counted ? Math.max(0, state[key] - 1) : state[key] };
+}
+export const addEntry = (log, e) => [...log, e].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+
 export const validWeight = kg => within(kg, 30, 250);
 // Ein Wert je Tag, nach Datum sortiert
 export function addWeight(list, date, kg) {

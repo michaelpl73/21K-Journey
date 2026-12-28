@@ -62,15 +62,17 @@ summary { min-height: 44px; padding: 8px 0; cursor: pointer; }
 .block h2 { margin: 20px 0 0; }
 
 /* Heute: Startnummer auf der Laufbahn */
-.hero { position: relative; margin-top: -24px; padding: 24px 0 32px; }
+.hero { position: relative; margin-top: -24px; padding: 24px 0; }
 .hero::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(50% - 50vw);
   background: var(--track) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1000' height='420' fill='none' stroke='%23fff' stroke-opacity='.38' stroke-width='3'%3E%3Ccircle cx='500' cy='470' r='250'/%3E%3Ccircle cx='500' cy='470' r='300'/%3E%3Ccircle cx='500' cy='470' r='350'/%3E%3Ccircle cx='500' cy='470' r='400'/%3E%3Ccircle cx='500' cy='470' r='450'/%3E%3C/svg%3E") center top / 1000px 420px no-repeat; }
-.bib { --hole: radial-gradient(circle, var(--track) 5px, #0000 5.7px); position: relative; max-width: 330px; margin: 0 auto; padding: 16px 32px 16px; text-align: center; color: #0d1733; border-radius: 4px;
+.bib { --hole: radial-gradient(circle, var(--track) 5px, #0000 5.7px); display: grid; grid-template: "wk ph" auto "no ph" auto "no day" auto / auto 1fr; column-gap: 20px; font-family: var(--display); font-weight: 700; font-size: 26px; line-height: 1.1; padding: 12px 32px; text-align: center; color: #0d1733; border-radius: 4px;
   background: var(--hole) 9px 9px / 14px 14px no-repeat, var(--hole) calc(100% - 9px) 9px / 14px 14px no-repeat, var(--hole) 9px calc(100% - 9px) / 14px 14px no-repeat, var(--hole) calc(100% - 9px) calc(100% - 9px) / 14px 14px no-repeat, #fff; }
-.bib h1 { margin: 0; font-size: 26px; }
-.bib h1 span { display: block; }
-.bib .no { font-size: 158px; line-height: .86; padding: 4px 0 12px; color: var(--track); }
-.bib p { margin: 8px 0 0; font-size: 17px; color: #43507a; }
+.bib h1 { display: contents; font-size: 26px; }
+.bib .wk { grid-area: wk; }
+.bib .no { grid-area: no; font-size: 112px; line-height: .9; color: var(--track); }
+.bib .ph { grid-area: ph; align-self: end; text-align: left; }
+.bib p { font: 17px "Instrument Sans", system-ui, sans-serif; grid-area: day; margin: 4px 0 0; text-align: left; line-height: 1.3; color: #43507a; }
+.bib:not(:has(p)) .ph { grid-row: 1 / -1; align-self: center; }
 .session { padding-top: 24px; }
 .session h2 { margin: 12px 0 4px; font-size: 32px; }
 .laps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
@@ -121,6 +123,8 @@ nav button:focus-visible { outline-offset: -4px; }
 #t-run button { min-height: 64px; padding: 8px 4px; white-space: nowrap; font-family: var(--display); font-size: 26px; line-height: 1; }
 #t-stop { min-height: 84px; font-family: var(--display); font-size: 40px; line-height: 1; background: var(--stop); border-color: var(--stop); color: #fff; }
 
+/* Niedrige Bildschirme: Tasten vor die Tempokurve, damit der Start ohne Scrollen sichtbar ist */
+@media (max-height: 700px) { .session { display: flex; flex-direction: column; } .session > :has(.curve) { order: 1; } }
 /* Handy quer: Tasten rechts, damit STOPP immer ganz sichtbar bleibt */
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 560px) {
   #training { display: grid; grid-template-columns: 1fr minmax(230px, 38%); grid-template-rows: auto auto 1fr; column-gap: 20px; }
@@ -139,4 +143,4 @@ legend { padding: 0; margin-bottom: 8px; }
 .feel span { display: grid; place-items: center; min-height: 52px; border: 2px solid var(--edge); border-radius: 8px; }
 .feel input:checked + span { background: var(--blue); color: var(--on-blue); border-color: var(--blue); font-weight: 700; }
 .feel input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 350px) { .bib { padding-inline: 24px; } .bib .no { font-size: 130px; } .big small { font-size: 26px; } nav button { font-size: 14px; } }
+@media (max-width: 350px) { .bib { padding-inline: 28px; column-gap: 16px; } .bib .no { font-size: 92px; } .big small { font-size: 26px; } nav button { font-size: 14px; } }

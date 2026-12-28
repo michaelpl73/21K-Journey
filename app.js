@@ -1,10 +1,10 @@
 import { Session, segSeconds, levels, countdown } from './engine.js';
 import { Treadmill } from './treadmill.js';
 import { weekPlan, buffersFrom, PHASES, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESSION, calendarWeek, weekDates, daysBetween } from './plan.js';
-import { newWorkout, newSegment, newInterval, expand, check, topSpeed, weekSums, addWeight, validWeight } from './workouts.js';
+import { newWorkout, newSegment, newInterval, expand, check, topSpeed, weekSums, addWeight, validWeight, addEntry, removeEntry } from './workouts.js';
 
 // Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
-export const VERSION = '1.5.2';
+export const VERSION = '1.6.0';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -28,11 +28,11 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const deDate = iso => iso.split('-').reverse().join('.');
 
 // ---------- Speicher ----------
-const FRESH = { maxSpeed: 6, adjust: 0, sound: true, race: '', week: 1, runs: 0, bikes: 0, log: [], workouts: [], weights: [], exported: '', firstUse: today() };
+const FRESH = { maxSpeed: 6, adjust: 0, sound: true, race: '', week: 1, runs: 0, bikes: 0, cycle: 0, log: [], workouts: [], weights: [], exported: '', firstUse: today() };
 function valid(d) {
   const iso = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);
   return d && Array.isArray(d.log) && d.maxSpeed >= 3 && d.maxSpeed <= 14 && Number.isInteger(d.week) && d.week >= 1 && d.week <= PLAN_WEEKS && d.adjust >= -1 && d.adjust <= 1.5
-    && Number.isInteger(d.runs) && Number.isInteger(d.bikes) && (d.race === '' || iso(d.race)) && (d.exported === '' || iso(d.exported)) && iso(d.firstUse)
+    && Number.isInteger(d.runs) && Number.isInteger(d.bikes) && Number.isInteger(d.cycle) && (d.race === '' || iso(d.race)) && (d.exported === '' || iso(d.exported)) && iso(d.firstUse)
     && d.log.every(e => iso(e.date) && KIND[e.kind] && Number.isFinite(e.seconds) && Number.isFinite(e.meters))
     && Array.isArray(d.workouts) && d.workouts.every(w => !check(w)) && Array.isArray(d.weights) && d.weights.every(e => e && iso(e.date) && validWeight(e.kg));
 }
@@ -79,7 +79,7 @@ function render() {
   document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('main').replaceChildren(...VIEWS[view]().filter(Boolean));
 }
-function setWeek(n) { state.week = n; state.runs = 0; state.bikes = 0; save(); render(); }
+function setWeek(n) { state.week = n; state.runs = 0; state.bikes = 0; state.cycle++; save(); render(); }
 
 // ---------- Editor ----------
 let draft = null, dirty = false;
@@ -129,17 +129,17 @@ function editor() {
 
 const VIEWS = {
   today() {
-    const w = weekPlan(state.week, state.adjust), out = [], bib = h('div', { className: 'bib' }), last = state.log.at(-1), finished = state.runs >= SESSIONS_PER_WEEK;
-    bib.append(h('h1', {}, 'Woche ', h('span', { className: 'no' }, String(state.week)), h('span', {}, w.phase)));
+    const w = weekPlan(state.week, state.adjust), out = [], notes = [], bib = h('div', { className: 'bib' }), last = state.log.at(-1), finished = state.runs >= SESSIONS_PER_WEEK;
+    bib.append(h('h1', {}, h('span', { className: 'wk' }, 'Woche'), ' ', h('span', { className: 'no' }, String(state.week)), ' ', h('span', { className: 'ph' }, w.phase)));
     out.push(h('div', { className: 'hero' }, bib));
     if (state.race) {
       const days = daysBetween(today(), state.race), cw = calendarWeek(state.race, today()), behind = Math.min(cw, PLAN_WEEKS) - state.week, left = buffersFrom(state.week);
-      if (days >= 0) bib.append(h('p', {}, days ? `Noch ${days} ${days === 1 ? 'Tag' : 'Tage'} bis zum Halbmarathon.` : 'Heute ist dein Halbmarathon. Viel Erfolg.', cw >= 1 && behind !== 0 ? ` Laut Kalender ist Woche ${Math.min(cw, PLAN_WEEKS)} dran.` : ''));
-      if (days >= 0 && behind > left) out.push(h('p', { className: 'warn' }, `Du liegst ${behind} ${behind === 1 ? 'Woche' : 'Wochen'} zurück, übrig ${left === 1 ? 'ist eine Pufferwoche' : `sind ${left} Pufferwochen`}. Hol das nicht durch Auslassen auf, sondern plane lieber einen späteren Halbmarathon.`));
-      else if (w.buffer && behind > 0 && !finished) out.push(h('div', { className: 'card' }, h('p', {}, 'Das ist eine Pufferwoche. Weil du zurückliegst, kannst du sie auslassen, wenn du dich gut fühlst.'), h('button', { onclick: () => setWeek(state.week + 1) }, 'Pufferwoche auslassen')));
+      if (days >= 0) bib.append(h('p', {}, days ? `Noch ${days} ${days === 1 ? 'Tag' : 'Tage'} bis zum Halbmarathon` : 'Heute ist dein Halbmarathon. Viel Erfolg.'));
+      if (days >= 0 && cw >= 1 && behind !== 0) notes.push(h('p', { className: 'soft' }, `Laut Kalender ist Woche ${Math.min(cw, PLAN_WEEKS)} dran.`));
+      if (days >= 0 && behind > left) notes.push(h('p', { className: 'warn' }, `Du liegst ${behind} ${behind === 1 ? 'Woche' : 'Wochen'} zurück, übrig ${left === 1 ? 'ist eine Pufferwoche' : `sind ${left} Pufferwochen`}. Hol das nicht durch Auslassen auf, sondern plane lieber einen späteren Halbmarathon.`));
+      else if (w.buffer && behind > 0 && !finished) notes.push(h('div', { className: 'card' }, h('p', {}, 'Das ist eine Pufferwoche. Weil du zurückliegst, kannst du sie auslassen, wenn du dich gut fühlst.'), h('button', { onclick: () => setWeek(state.week + 1) }, 'Pufferwoche auslassen')));
     }
     if (storageBroken) out.push(h('p', { className: 'warn' }, 'Gespeicherte Daten waren nicht lesbar. Unter „Mehr“ kannst du eine Sicherung laden.'));
-    if (state.week === 9 && !state.runs) out.push(h('p', { className: 'card' }, 'Ab dieser Woche wird gelaufen. Lass dich vorher ärztlich durchchecken, falls das noch nicht passiert ist.'));
     const two = state.log.slice(-2);
     if (two.length === 2 && two.every(e => e.feel === 'hard' && e.week === state.week))
       out.push(h('div', { className: 'card' }, h('p', {}, 'Zweimal hintereinander zu schwer. Wiederhole die Woche, bevor du steigerst.'), h('button', { onclick: () => setWeek(state.week) }, 'Woche wiederholen')));
@@ -155,14 +155,19 @@ const VIEWS = {
       out.push(h('div', { className: 'session' },
         h('div', { className: 'laps', 'aria-hidden': 'true' }, ...Array.from({ length: SESSIONS_PER_WEEK }, (_, i) => h('i', { className: i < state.runs ? 'on' : i === state.runs ? 'now' : '' }))),
         h('div', { className: 'soft' }, `Einheit ${state.runs + 1} von ${SESSIONS_PER_WEEK}`), h('h2', {}, x.title), h('p', {}, x.info), curveBox(x.segments),
+        state.week === 9 && !state.runs && h('p', {}, h('strong', {}, 'Ab jetzt wird gelaufen. Lass dich vorher ärztlich durchchecken.')),
+        h('div', { className: 'stack' },
+          !x.race && h('button', { className: 'main', onclick: () => openTraining(`Woche ${state.week}, ${x.short}`, x.segments, true) }, 'Auf dem Laufband'),
+          h('button', { className: x.race ? 'main' : '', onclick: () => finish({ kind: 'out', title: x.race ? 'Halbmarathon' : `${x.title} draußen`, seconds: secs, meters: x.meters ?? 0, counts: true }) }, x.race ? 'Halbmarathon eintragen' : 'Draußen erledigt')),
         need > state.maxSpeed && h('div', { className: 'notice' }, h('p', {}, `Diese Einheit braucht ${num(need)} km/h. Dein Höchsttempo steht auf ${num(state.maxSpeed)} km/h, schneller läuft das Band nicht.`),
           h('button', { onclick: () => { if (confirm(`Höchsttempo auf ${num(need)} km/h erhöhen?`)) { state.maxSpeed = need; save(); render(); } } }, `Auf ${num(need)} km/h erhöhen`)),
         last && last.kind !== 'bike' && daysBetween(last.date, today()) <= 1 && h('p', { className: 'soft' }, 'Deine letzte Einheit ist höchstens einen Tag her. Ein Tag Pause oder Rad tut den Gelenken gut.'),
         !x.race && secs > 5400 && h('p', { className: 'soft' }, 'Am besten draußen. Manche Laufbänder halten nach 99 Minuten an, dann geht es mit „Weiter“ weiter.'),
-        h('div', { className: 'stack' },
-          !x.race && h('button', { className: 'main', onclick: () => openTraining(`Woche ${state.week}, ${x.short}`, x.segments, true) }, 'Auf dem Laufband'),
-          h('button', { className: x.race ? 'main' : '', onclick: () => finish({ kind: 'out', title: x.race ? 'Halbmarathon' : `${x.title} draußen`, seconds: secs, meters: x.meters ?? 0, counts: true }) }, x.race ? 'Halbmarathon eintragen' : 'Draußen erledigt'))));
+        ...notes.splice(0)));
     }
+    out.push(...notes);
+    if (state.log.length && daysBetween(state.exported || state.firstUse, today()) >= 30)
+      out.push(h('div', { className: 'card' }, h('strong', {}, 'Zeit für eine Sicherung'), h('p', {}, 'Deine Daten liegen nur auf diesem Gerät. Speichere die Datei am besten auch an einem zweiten Ort.'), h('button', { onclick: backup }, 'Sicherung speichern')));
     out.push(h('div', { className: 'bike' }, h('div', {}, h('strong', {}, 'Rad, freiwillig'), h('p', {}, state.bikes ? 'Diese Woche schon erledigt.' : `${w.bike} Minuten locker`)),
       h('button', { onclick: () => finish({ kind: 'bike', title: 'Radfahren', seconds: w.bike * 60, meters: 0, counts: true }) }, 'Radfahrt eintragen')));
     return out;
@@ -212,7 +217,10 @@ const VIEWS = {
         h('div', { className: 'totals' }, h('div', {}, h('b', {}, String(w.count)), h('span', {}, w.count === 1 ? 'Einheit' : 'Einheiten')), h('div', {}, h('b', {}, dur(w.seconds)), h('span', {}, 'Dauer')),
           h('div', {}, h('b', {}, km1(w.foot)), h('span', {}, 'zu Fuß')), w.bike > 0 && h('div', {}, h('b', {}, km1(w.bike)), h('span', {}, 'Rad'))),
         h('ul', { className: 'rows' }, ...w.entries.map(e => h('li', {}, h('span', {}, `${deDate(e.date)}, ${KIND[e.kind]}`, h('br'), h('span', { className: 'soft' }, [clock(e.seconds) + ' min', e.meters ? km(e.meters) : '', FEEL[e.feel] || ''].filter(Boolean).join(', '))),
-          h('button', { className: 'quiet', ariaLabel: `${KIND[e.kind]} vom ${deDate(e.date)} löschen`, onclick: () => { if (confirm(`Eintrag vom ${deDate(e.date)} löschen?`)) { state.log.splice(e.index, 1); save(); render(); } } }, 'Löschen'))))))];
+          h('button', { className: 'quiet', ariaLabel: `${KIND[e.kind]} vom ${deDate(e.date)} löschen`, onclick: () => { if (confirm(`Eintrag vom ${deDate(e.date)} löschen?`)) {
+            // Einträge aus älteren Versionen wissen nicht, ob sie gezählt haben
+            const ask = e.cycle === undefined && state.cycle === 0 && e.week === state.week && (e.kind === 'bike' ? state.bikes : state.runs) > 0;
+            state = removeEntry(state, e.index, ask && confirm('Hat diese Einheit für die laufende Planwoche gezählt? OK bedeutet Ja.')); save(); render(); } } }, 'Löschen'))))))];
   },
   more() {
     const file = h('input', { type: 'file', accept: '.json,application/json', onchange: restore });
@@ -252,13 +260,15 @@ async function restore(e) {
 }
 
 // ---------- Einheit speichern ----------
-function finish({ kind, title, seconds, meters, counts, resume }) {
+function finish({ kind, title, seconds, meters, counts, resume, date = today() }) {
   const isBelt = kind === 'belt', form = $('f-form');
   const mins = h('input', { type: 'number', min: 1, max: 600, value: Math.max(1, Math.round(seconds / 60)), required: true });
   const dist = h('input', { type: 'number', min: 0, max: 300, step: .01, inputMode: 'decimal', value: meters ? Math.round(meters / 10) / 100 : '' });
+  const when = h('input', { type: 'date', value: date, min: '2020-01-01', max: today(), required: true });
   const count = h('input', { type: 'checkbox', checked: counts });
   form.replaceChildren(...[h('h1', {}, title),
     isBelt ? h('p', {}, `${clock(seconds)} min, ${km(meters)}`) : h('label', {}, 'Dauer in Minuten', mins),
+    !isBelt && h('label', {}, 'Datum', when),
     !isBelt && h('label', {}, 'Strecke in km, falls bekannt', dist),
     h('fieldset', {}, h('legend', {}, 'Wie war es?'), h('div', { className: 'feel' }, ...Object.entries(FEEL).map(([k, t]) => h('label', {}, h('input', { type: 'radio', name: 'feel', value: k, checked: k === 'ok' }), h('span', {}, t))))),
     h('label', { className: 'check' }, count, 'Für den Plan zählen'),
@@ -271,7 +281,7 @@ function finish({ kind, title, seconds, meters, counts, resume }) {
   dlg.onclose = () => {
     if (dlg.returnValue === 'resume') return;
     if (dlg.returnValue === 'save') {
-      state.log.push({ date: today(), kind, title, week: state.week, feel: form.elements.feel.value,
+      state.log = addEntry(state.log, { date: isBelt ? date : when.value, cycle: count.checked ? state.cycle : null, kind, title, week: state.week, feel: form.elements.feel.value,
         seconds: isBelt ? Math.round(seconds) : mins.value * 60, meters: isBelt ? Math.round(meters) : Math.round(dist.value * 1000) });
       if (count.checked) kind === 'bike' ? state.bikes++ : state.runs++;
       save();
@@ -301,8 +311,8 @@ let ses = null, meta = null, lastTick = 0, lastSave = 0, wake = null, busy = fal
 function tell(t, warn = false) { $('t-msg').textContent = t; $('t-msg').className = warn ? 'warn' : 'soft'; }
 const active = () => !!ses && (ses.status === 'running' || ses.status === 'starting');
 
-function openTraining(title, segments, counts) {
-  ses = new Session(segments, state.maxSpeed);
+function openTraining(title, segments, counts, restored = null) {
+  ses = restored ?? new Session(segments, state.maxSpeed);
   meta = { title, counts };
   $('t-title').textContent = title;
   $('training').hidden = false; $('main').inert = $('nav').inert = true;
@@ -384,11 +394,12 @@ async function halt() {
   ok ? tell('Band steht.') : tell('Das Band bestätigt den Stopp nicht. Läuft es noch, zieh den Sicherheitsclip!', true);
   draw(); return ok;
 }
+const enough = () => meta.counts && ses.doneSeconds() >= ses.totalSeconds() * .6;
 function finishBelt() {
   if (!ses || $('finish').open) return;
   if (ses.seconds < 1) return;
   finish({ kind: 'belt', title: ses.status === 'done' ? 'Geschafft' : 'Training beendet', seconds: ses.seconds, meters: ses.meters,
-    counts: meta.counts && ses.doneSeconds() >= ses.totalSeconds() * .6, resume: ses.status === 'done' ? null : () => { tell('Pause. Mit „Weiter“ läuft das Band wieder an.'); draw(); } });
+    counts: enough(), resume: ses.status === 'done' ? null : () => { tell('Pause. Mit „Weiter“ läuft das Band wieder an.'); draw(); } });
 }
 $('t-pause').onclick = halt;
 $('t-stop').onclick = async () => { if (await halt()) finishBelt(); else if (!belt.connected) finishBelt(); };
@@ -404,13 +415,15 @@ belt.addEventListener('data', () => {
   lastTick = now;
   const was = ses.status, o = ses.tick(dt, belt.speed);
   if (was === 'starting' && ses.status === 'running') tell('Bandlauf gestartet.');
+  // Nach einem Neustart der App kann das Band noch laufen
+  if (ses.status === 'paused' && belt.speed > 0 && !belt.stopping && !ses.stopWanted) tell('Das Band läuft noch. Drücke STOPP, danach kannst du fortsetzen.', true);
   // Stopp gilt auch über einen Verbindungsabbruch hinweg
   if (ses.stopWanted && belt.speed > 0 && !belt.stopping) halt();
   if (o.send !== null) sendSpeed(o.send);
   if (o.warn) { beep(); navigator.vibrate?.(250); }
   if (o.segmentChanged) navigator.vibrate?.([200, 100, 200]);
   if (o.stopped) tell('Das Band wurde angehalten. Mit „Weiter“ läuft es wieder an.');
-  if (now - lastSave > 5000 && ses.seconds) { lastSave = now; localStorage.setItem(LIVE, JSON.stringify({ title: meta.title, counts: false, seconds: ses.seconds, meters: ses.meters })); }
+  if (now - lastSave > 5000 && ses.seconds) { lastSave = now; localStorage.setItem(LIVE, JSON.stringify({ title: meta.title, plan: meta.counts, counts: enough(), seconds: ses.seconds, meters: ses.meters, at: now, date: today(), session: ses.snapshot() })); }
   if (o.done) { navigator.vibrate?.(600); halt().then(finishBelt); }
   draw();
 });
@@ -444,6 +457,11 @@ addEventListener('beforeunload', e => { if (active() || (draft && dirty)) e.prev
 render();
 try {
   const l = JSON.parse(localStorage.getItem(LIVE));
-  if (l && l.seconds >= 60) finish({ ...l, kind: 'belt', title: 'Unterbrochenes Training' }); else localStorage.removeItem(LIVE);
+  if (l && l.seconds >= 60) {
+    // Fortsetzen nur, solange die Unterbrechung höchstens zwei Stunden her ist
+    const again = Date.now() - l.at < 7.2e6 ? Session.restore(l.session, state.maxSpeed) : null;
+    finish({ kind: 'belt', title: 'Unterbrochenes Training', seconds: l.seconds, meters: l.meters, counts: !!l.counts, date: l.date,
+      resume: again && (() => openTraining(l.title, null, l.plan, again)) });
+  } else localStorage.removeItem(LIVE);
 } catch { localStorage.removeItem(LIVE); }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' }).catch(() => {});

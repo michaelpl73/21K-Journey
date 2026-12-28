@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { newWorkout, newSegment, newInterval, expand, check, topSpeed, mondayOf, weekSums, addWeight, validWeight } from '../workouts.js';
+import { newWorkout, newSegment, newInterval, expand, check, topSpeed, mondayOf, weekSums, addWeight, validWeight, addEntry, removeEntry } from '../workouts.js';
 import { Session } from '../engine.js';
 
 test('Vorlage ist gültig und 30 Minuten lang', () => {
@@ -42,4 +42,14 @@ test('Gewicht: ein Wert je Tag, sortiert', () => {
 test('Offline-Liste enthält alle Module', () => {
   const root = new URL('../', import.meta.url), sw = fs.readFileSync(new URL('service-worker.js', root), 'utf8');
   for (const f of fs.readdirSync(root).filter(f => f.endsWith('.js') && f !== 'service-worker.js')) assert.ok(sw.includes(`'${f}'`), f);
+});
+test('Löschen nimmt nur mitgezählte Einheiten der laufenden Woche zurück', () => {
+  const s = { cycle: 2, runs: 2, bikes: 1, log: [{ kind: 'out', cycle: 1 }, { kind: 'belt', cycle: 2 }, { kind: 'belt', cycle: null }, { kind: 'bike', cycle: 2 }, { kind: 'out' }] };
+  const r = (i, l) => { const x = removeEntry(s, i, l); assert.equal(x.log.length, 4); return [x.runs, x.bikes]; };
+  assert.deepEqual([r(0), r(1), r(2), r(3), r(4), r(4, true)], [[2, 1], [1, 1], [2, 1], [2, 0], [2, 1], [1, 1]]);
+  assert.equal(s.log.length, 5); assert.equal(removeEntry({ ...s, runs: 0 }, 1).runs, 0);
+});
+test('Nachgetragene Einheiten stehen an ihrem Datum', () => {
+  const l = addEntry([{ date: '2027-01-01', n: 1 }, { date: '2027-01-03', n: 2 }], { date: '2027-01-01', n: 3 });
+  assert.deepEqual(l.map(e => e.n), [1, 3, 2]);
 });
