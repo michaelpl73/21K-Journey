@@ -4,7 +4,7 @@ import { weekPlan, buffersFrom, PHASES, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESS
 import { newWorkout, newSegment, newInterval, expand, check, topSpeed, weekSums, addWeight, validWeight } from './workouts.js';
 
 // Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -129,11 +129,12 @@ function editor() {
 
 const VIEWS = {
   today() {
-    const w = weekPlan(state.week, state.adjust), out = [], last = state.log.at(-1), finished = state.runs >= SESSIONS_PER_WEEK;
-    out.push(h('h1', {}, `Woche ${state.week}: ${w.phase}`));
+    const w = weekPlan(state.week, state.adjust), out = [], bib = h('div', { className: 'bib' }), last = state.log.at(-1), finished = state.runs >= SESSIONS_PER_WEEK;
+    bib.append(h('h1', {}, 'Woche ', h('span', { className: 'no' }, String(state.week)), h('span', {}, w.phase)));
+    out.push(h('div', { className: 'hero' }, bib));
     if (state.race) {
       const days = daysBetween(today(), state.race), cw = calendarWeek(state.race, today()), behind = Math.min(cw, PLAN_WEEKS) - state.week, left = buffersFrom(state.week);
-      if (days >= 0) out.push(h('p', { className: 'soft' }, days ? `Noch ${days} ${days === 1 ? 'Tag' : 'Tage'} bis zum Halbmarathon.` : 'Heute ist dein Halbmarathon. Viel Erfolg!', cw >= 1 && behind !== 0 ? ` Laut Kalender ist Woche ${Math.min(cw, PLAN_WEEKS)} dran.` : ''));
+      if (days >= 0) bib.append(h('p', {}, days ? `Noch ${days} ${days === 1 ? 'Tag' : 'Tage'} bis zum Halbmarathon.` : 'Heute ist dein Halbmarathon. Viel Erfolg!', cw >= 1 && behind !== 0 ? ` Laut Kalender ist Woche ${Math.min(cw, PLAN_WEEKS)} dran.` : ''));
       if (days >= 0 && behind > left) out.push(h('p', { className: 'warn' }, `Du liegst ${behind} ${behind === 1 ? 'Woche' : 'Wochen'} zurück, übrig ${left === 1 ? 'ist eine Pufferwoche' : `sind ${left} Pufferwochen`}. Hol das nicht durch Auslassen auf, sondern plane lieber einen späteren Halbmarathon.`));
       else if (w.buffer && behind > 0 && !finished) out.push(h('div', { className: 'card' }, h('p', {}, 'Das ist eine Pufferwoche. Weil du zurückliegst, kannst du sie auslassen, wenn du dich gut fühlst.'), h('button', { onclick: () => setWeek(state.week + 1) }, 'Pufferwoche auslassen')));
     }
@@ -151,8 +152,9 @@ const VIEWS = {
           h('button', { onclick: () => setWeek(state.week) }, 'Woche wiederholen'))));
     } else {
       const x = w.sessions[state.runs], secs = sum(x.segments), need = Math.max(...x.segments.flatMap(s => [s.from, s.to]));
-      out.push(h('div', { className: 'card' },
-        h('strong', {}, `Einheit ${state.runs + 1} von ${SESSIONS_PER_WEEK}: ${x.title}`), h('p', {}, x.info), curveBox(x.segments),
+      out.push(h('div', { className: 'session' },
+        h('div', { className: 'laps', 'aria-hidden': 'true' }, ...Array.from({ length: SESSIONS_PER_WEEK }, (_, i) => h('i', { className: i <= state.runs ? 'on' : '' }))),
+        h('div', { className: 'soft' }, `Einheit ${state.runs + 1} von ${SESSIONS_PER_WEEK}`), h('h2', {}, x.title), h('p', {}, x.info), curveBox(x.segments),
         need > state.maxSpeed && h('div', { className: 'notice' }, h('p', {}, `Diese Einheit braucht ${num(need)} km/h. Dein Höchsttempo steht auf ${num(state.maxSpeed)} km/h, schneller läuft das Band nicht.`),
           h('button', { onclick: () => { if (confirm(`Höchsttempo auf ${num(need)} km/h erhöhen?`)) { state.maxSpeed = need; save(); render(); } } }, `Auf ${num(need)} km/h erhöhen`)),
         last && last.kind !== 'bike' && daysBetween(last.date, today()) <= 1 && h('p', { className: 'soft' }, 'Deine letzte Einheit ist höchstens einen Tag her. Ein Tag Pause oder Rad tut den Gelenken gut.'),
@@ -161,7 +163,7 @@ const VIEWS = {
           !x.race && h('button', { className: 'main', onclick: () => openTraining(`Woche ${state.week}, ${x.short}`, x.segments, true) }, 'Auf dem Laufband'),
           h('button', { className: x.race ? 'main' : '', onclick: () => finish({ kind: 'out', title: x.race ? 'Halbmarathon' : `${x.title} draußen`, seconds: secs, meters: x.meters ?? 0, counts: true }) }, x.race ? 'Halbmarathon eintragen' : 'Draußen erledigt'))));
     }
-    out.push(h('div', { className: 'card' }, h('strong', {}, 'Rad, freiwillig'), h('p', {}, state.bikes ? 'Diese Woche schon erledigt.' : `${w.bike} Minuten locker`),
+    out.push(h('div', { className: 'bike' }, h('div', {}, h('strong', {}, 'Rad, freiwillig'), h('p', {}, state.bikes ? 'Diese Woche schon erledigt.' : `${w.bike} Minuten locker`)),
       h('button', { onclick: () => finish({ kind: 'bike', title: 'Radfahren', seconds: w.bike * 60, meters: 0, counts: true }) }, 'Radfahrt eintragen')));
     return out;
   },
@@ -318,14 +320,14 @@ function drawSoon() {
   if (ses?.status !== 'running' || !belt.connected) { box.hidden = true; return; }
   const ch = ses.nextChange(), left = ch.seconds - (lastTick ? Math.min(2, (Date.now() - lastTick) / 1000) : 0);
   box.hidden = left > 30;
-  const n = countdown(left), text = `In ${n} ${n === 1 ? 'Sekunde' : 'Sekunden'}: ${ch.speed ? num(ch.speed) + ' km/h' : 'Band stoppt'}`;
-  if (!box.hidden && box.textContent !== text) box.textContent = text;
+  const n = String(countdown(left)), text = `${n === '1' ? 'Sekunde' : 'Sekunden'}, dann ${ch.speed ? num(ch.speed) + '\u00a0km/h' : 'stoppt das Band'}`;
+  if (!box.hidden && box.textContent !== n + text) box.replaceChildren(h('b', {}, n), h('span', {}, text));
 }
 setInterval(drawSoon, 200);
 function draw() {
   if (!ses) return;
   const s = ses, seg = s.segment, next = s.segments[s.idx + 1], run = active(), on = belt.connected;
-  $('t-speed').textContent = num(on ? belt.speed : 0);
+  $('t-speed').textContent = on ? num(belt.speed) : '–'; // ohne Verbindung ist das Tempo unbekannt
   $('t-target').textContent = s.hold !== null ? `Von Hand gewählt: ${num(s.hold)} km/h bis zum nächsten Abschnitt` : `Ziel gerade ${num(s.planned())} km/h`;
   drawSoon();
   $('t-seg').textContent = seg.name;
@@ -429,7 +431,7 @@ setInterval(() => {
 }, 2000);
 
 // ---------- Rahmen ----------
-$('nav').onclick = e => { const v = e.target.dataset.view; if (v && leaveEditor()) { view = v; render(); scrollTo(0, 0); } };
+$('nav').onclick = e => { const v = e.target.closest('button')?.dataset.view; if (v && leaveEditor()) { view = v; render(); scrollTo(0, 0); } };
 document.addEventListener('visibilitychange', keepAwake);
 document.addEventListener('keydown', e => { if (e.code === 'Space' && active()) { e.preventDefault(); $('t-stop').click(); } }, true);
 addEventListener('popstate', () => {
