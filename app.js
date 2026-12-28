@@ -4,7 +4,7 @@ import { weekPlan, buffersFrom, PHASES, SESSIONS_PER_WEEK, PLAN_WEEKS, TEST_SESS
 import { newWorkout, newSegment, newInterval, expand, check, topSpeed, weekSums, addWeight, validWeight } from './workouts.js';
 
 // Bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in service-worker.js und README.md
-export const VERSION = '1.5.0';
+export const VERSION = '1.5.1';
 const KEY = 'laufbandcoach.v1', LIVE = 'laufbandcoach.live';
 const $ = id => document.getElementById(id);
 const FEEL = { easy: 'leicht', ok: 'passend', hard: 'zu schwer' };
@@ -114,8 +114,8 @@ function editor() {
     h('label', {}, 'Name der Einheit', h('input', { value: draft.name, maxLength: 40, oninput: e => { draft.name = e.target.value; changed(); } })), preview,
     ...draft.blocks.map((b, i) => h('div', { className: 'card block' }, h('strong', {}, b.kind === 'int' ? `${i + 1}. Intervall` : `${i + 1}. Abschnitt`),
       ...(b.kind === 'int' ? [number('Wiederholungen', b.repeat, v => { b.repeat = v; }, { min: 2, max: 30, step: 1 }), h('h2', {}, 'Im Wechsel: zuerst'), fields(b.a), h('h2', {}, 'dann'), fields(b.b)] : [fields(b)]),
-      h('div', { className: 'tools' }, h('button', { disabled: i === 0, onclick: () => move(i, -1) }, 'Nach oben'), h('button', { disabled: i === draft.blocks.length - 1, onclick: () => move(i, 1) }, 'Nach unten'),
-        h('button', { onclick: () => { draft.blocks.splice(i, 1); dirty = true; render(); } }, 'Entfernen')))),
+      h('div', { className: 'tools' }, h('button', { ariaLabel: `Block ${i + 1} nach oben`, disabled: i === 0, onclick: () => move(i, -1) }, 'Nach oben'), h('button', { ariaLabel: `Block ${i + 1} nach unten`, disabled: i === draft.blocks.length - 1, onclick: () => move(i, 1) }, 'Nach unten'),
+        h('button', { ariaLabel: `Block ${i + 1} entfernen`, onclick: () => { draft.blocks.splice(i, 1); dirty = true; render(); } }, 'Entfernen')))),
     h('div', { className: 'pair', style: 'margin-top:16px' }, h('button', { onclick: () => add(newSegment()) }, '+ Abschnitt'), h('button', { onclick: () => add(newInterval()) }, '+ Intervall')),
     h('p', { className: 'soft' }, 'Das Laufband wird höchstens um 0,5 km/h je 10 Sekunden schneller. Plane schnelle Abschnitte deshalb nicht zu kurz.'), error,
     h('div', { className: 'stack' }, h('button', { className: 'main', onclick: () => {
@@ -173,7 +173,7 @@ const VIEWS = {
       return h('li', { className: n === state.week ? 'now' : '' }, h('span', {}, `Woche ${n}${mark}`, h('br'),
         state.race && h('span', {}, weekDates(state.race, n).map(deDate).join(' bis ')), state.race && h('br'),
         h('span', { className: 'soft' }, names.length === 1 ? `3 Einheiten: ${names[0]}` : w.sessions.map(s => s.short).join(', '))),
-        n === state.week ? h('span', {}, `${state.runs} von 3`) : h('button', { onclick: () => {
+        n === state.week ? h('span', {}, `${state.runs} von 3`) : h('button', { ariaLabel: `Woche ${n} wählen`, onclick: () => {
           if (confirm(`Zu Woche ${n} wechseln? Sie beginnt dann von vorn.${n > state.week + 1 ? ' Wochen auszulassen erhöht das Verletzungsrisiko.' : ''}`)) { view = 'today'; setWeek(n); } } }, 'Wählen'));
     };
     return [h('h1', {}, 'Plan'), h('p', { className: 'soft' }, 'Drei Einheiten pro Woche, dazu freiwillig Rad. Pufferwochen wiederholen die Vorwoche. Liegst du zurück, darfst du sie auslassen.'),
@@ -190,9 +190,9 @@ const VIEWS = {
         const segs = expand(w), top = topSpeed(w);
         return h('div', { className: 'card' }, h('strong', {}, w.name), h('p', {}, `Etwa ${dur(sum(segs))}, höchstens ${num(Math.min(top, state.maxSpeed))} km/h`), curveBox(segs),
           top > state.maxSpeed && h('p', { className: 'soft' }, `Geplant sind bis ${num(top)} km/h. Dein Höchsttempo unter „Mehr“ begrenzt auf ${num(state.maxSpeed)} km/h.`),
-          h('div', { className: 'stack' }, h('button', { className: 'main', onclick: () => openTraining(w.name, segs, false) }, 'Auf dem Laufband'),
-            h('div', { className: 'pair' }, h('button', { onclick: () => edit(structuredClone(w)) }, 'Bearbeiten'),
-              h('button', { onclick: () => { if (confirm(`„${w.name}“ löschen?`)) { state.workouts = state.workouts.filter(x => x !== w); save(); render(); } } }, 'Löschen'))));
+          h('div', { className: 'stack' }, h('button', { className: 'main', ariaLabel: `${w.name} auf dem Laufband`, onclick: () => openTraining(w.name, segs, false) }, 'Auf dem Laufband'),
+            h('div', { className: 'pair' }, h('button', { ariaLabel: `${w.name} bearbeiten`, onclick: () => edit(structuredClone(w)) }, 'Bearbeiten'),
+              h('button', { ariaLabel: `${w.name} löschen`, onclick: () => { if (confirm(`„${w.name}“ löschen?`)) { state.workouts = state.workouts.filter(x => x !== w); save(); render(); } } }, 'Löschen'))));
       }),
       h('div', { className: 'stack' }, h('button', { className: state.workouts.length ? '' : 'main', onclick: () => edit(newWorkout(String(Date.now()))) }, 'Neue Einheit'))];
   },
@@ -206,13 +206,13 @@ const VIEWS = {
           state.weights = addWeight(ws, today(), v); save(); render(); } }, 'Gewicht speichern')),
         ws.length > 1 && h('p', {}, `Seit ${deDate(ws[0].date)}: ${signed(ws.at(-1).kg - ws[0].kg)} kg`),
         ws.length > 0 && h('details', {}, h('summary', {}, `Alle Einträge (${ws.length})`), h('ul', { className: 'rows' }, ...ws.map((e, n) => h('li', {}, h('span', {}, `${num(e.kg)} kg`, h('br'), h('span', { className: 'soft' }, deDate(e.date) + (n ? `, ${signed(e.kg - ws[n - 1].kg)} kg` : ''))),
-          h('button', { onclick: () => { if (confirm(`Gewicht vom ${deDate(e.date)} löschen?`)) { state.weights = ws.filter(x => x !== e); save(); render(); } } }, 'Löschen'))).reverse()))),
+          h('button', { ariaLabel: `Gewicht vom ${deDate(e.date)} löschen`, onclick: () => { if (confirm(`Gewicht vom ${deDate(e.date)} löschen?`)) { state.weights = ws.filter(x => x !== e); save(); render(); } } }, 'Löschen'))).reverse()))),
       !state.log.length && h('p', {}, 'Nach deiner ersten Einheit steht sie hier.'),
       ...weekSums(state.log).map(w => h('div', { className: 'card' }, h('strong', {}, `${deDate(w.from)} bis ${deDate(w.to)}`),
         h('div', { className: 'totals' }, h('div', {}, h('b', {}, String(w.count)), h('span', {}, w.count === 1 ? 'Einheit' : 'Einheiten')), h('div', {}, h('b', {}, dur(w.seconds)), h('span', {}, 'Dauer')),
           h('div', {}, h('b', {}, km1(w.foot)), h('span', {}, 'zu Fuß')), w.bike > 0 && h('div', {}, h('b', {}, km1(w.bike)), h('span', {}, 'Rad'))),
         h('ul', { className: 'rows' }, ...w.entries.map(e => h('li', {}, h('span', {}, `${deDate(e.date)}, ${KIND[e.kind]}`, h('br'), h('span', { className: 'soft' }, [clock(e.seconds) + ' min', e.meters ? km(e.meters) : '', FEEL[e.feel] || ''].filter(Boolean).join(', '))),
-          h('button', { onclick: () => { if (confirm(`Eintrag vom ${deDate(e.date)} löschen?`)) { state.log.splice(e.index, 1); save(); render(); } } }, 'Löschen'))))))];
+          h('button', { ariaLabel: `${KIND[e.kind]} vom ${deDate(e.date)} löschen`, onclick: () => { if (confirm(`Eintrag vom ${deDate(e.date)} löschen?`)) { state.log.splice(e.index, 1); save(); render(); } } }, 'Löschen'))))))];
   },
   more() {
     const file = h('input', { type: 'file', accept: '.json,application/json', onchange: restore });
@@ -305,12 +305,13 @@ function openTraining(title, segments, counts) {
   ses = new Session(segments, state.maxSpeed);
   meta = { title, counts };
   $('t-title').textContent = title;
-  $('training').hidden = false;
+  $('training').hidden = false; $('main').inert = $('nav').inert = true;
   history.pushState({ training: true }, '');
   tell(belt.connected ? 'Clip anlegen und auf die seitlichen Trittflächen stellen. Dann das Band starten.' : 'Laufband einschalten und FitShow schließen.');
   draw();
 }
 function closeTraining() {
+  $('main').inert = $('nav').inert = false;
   ses = null; wake?.release().catch(() => {}); wake = null;
   if (!$('training').hidden) { $('training').hidden = true; if (history.state?.training) history.back(); }
 }

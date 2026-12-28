@@ -1,5 +1,5 @@
 // Erst Netz (am 10-Minuten-Cache von GitHub Pages vorbei), dann Speicher: Updates kommen sofort an, ohne Internet läuft die gespeicherte Version.
-const CACHE = 'laufbandcoach-1.5.0';
+const CACHE = 'laufbandcoach-1.5.1';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'engine.js', 'plan.js', 'treadmill.js', 'workouts.js', 'manifest.json', 'fonts/BigShoulders-Bold.ttf', 'fonts/InstrumentSans-Regular.ttf', 'fonts/InstrumentSans-Bold.ttf', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // Nur eigene Speicher löschen: andere Apps teilen sich dieselbe Adresse
